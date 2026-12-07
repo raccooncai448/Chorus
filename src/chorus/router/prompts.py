@@ -20,9 +20,8 @@ CLASSIFY_TOOL: dict[str, Any] = {
             "kind": {"type": "string", "enum": ["NEW", "AMEND", "FOLLOW_UP", "CANCEL", "CHATTER"]},
             "target": {"type": ["string", "null"], "description": "Request label such as R2, or null"},
             "confidence": {"type": "number", "description": "0 to 1"},
-            "reason": {"type": "string", "description": "One short sentence, at most 20 words"},
         },
-        "required": ["kind", "target", "confidence", "reason"],
+        "required": ["kind", "target", "confidence"],
         "additionalProperties": False,
     },
 }
@@ -197,7 +196,8 @@ New message 49 from User, mentions @Chorus, no reply-to: "@Chorus i asked for ad
 classify: FOLLOW_UP, target R2, 0.9. User refers back to their own hedging request and wants more on that answer.
 </example>
 
-Call classify exactly once. Keep the reason to one short sentence."""
+Call classify exactly once, with nothing else: no explanation. (The sentence after each example's \
+label above is commentary for you, not something you output.)"""
 
 _TURN_WORD = {"create": "request", "amend": "update", "dep_changed": "dependency changed"}
 

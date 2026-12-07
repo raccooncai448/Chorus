@@ -129,7 +129,6 @@ MALFORMED = [
     pytest.param({"target": "R1", "confidence": 0.9, "reason": "x"}, id="missing-kind"),
     pytest.param({"kind": "AMEND", "target": None, "confidence": 0.9, "reason": "x"}, id="amend-without-target"),
     pytest.param({"kind": "AMEND", "target": ["R1"], "confidence": 0.9, "reason": "x"}, id="target-not-a-string"),
-    pytest.param({"kind": "AMEND", "target": "R1", "confidence": 0.9}, id="missing-reason"),
 ]
 
 
@@ -231,4 +230,4 @@ def test_system_prompt_covers_the_spec() -> None:
         assert kind.value in SYSTEM_PROMPT
     assert SYSTEM_PROMPT.count("<example>") == 7
     assert "FOLLOW_UP is the safe label" in " ".join(SYSTEM_PROMPT.split())
-    assert CLASSIFY_TOOL["input_schema"]["required"] == ["kind", "target", "confidence", "reason"]
+    assert CLASSIFY_TOOL["input_schema"]["required"] == ["kind", "target", "confidence"]

@@ -108,9 +108,9 @@ def parse_decision(response: Any, cands: list[Request]) -> Decision:
     if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0.0 <= confidence <= 1.0:
         raise ClassifierError(f"confidence is not a number from 0 to 1: {confidence!r}")
 
-    reason = data.get("reason")
+    reason = data.get("reason")  # no longer asked for: a written reason was most of the output time
     if not isinstance(reason, str):
-        raise ClassifierError("reason is not a string")
+        reason = ""
 
     label = data.get("target")
     if label is not None and not isinstance(label, str):
