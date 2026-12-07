@@ -5,7 +5,7 @@ live:
   router: oracle
   overrides: {SUBMIT_DELAY_S: 1.5}
 messages:
-  - {id: m1, at: 0.0, from: Alice, text: '@agent what''s the BTC funding rate trend this week?', expect: {kind: NEW}}
+  - {id: m1, at: 0.0, from: Alice, text: '@agent what''s the BTC price trend this week?', expect: {kind: NEW}}
   - id: m2
     at: 4.9
     live_after: {event: answer_drafted, request: m1, nth: 1, delay: 0.0}

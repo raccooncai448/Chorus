@@ -2,6 +2,7 @@
 // simulated co-workers. It shows the conversation only, none of the internals.
 import { useEffect, useRef, useState } from 'react';
 import { inFlight } from '../state/reducer';
+import ActivityPanel, { ActivityIcon } from './ActivityPanel';
 import { AppBadge, Avatar } from './bits';
 import { ASSISTANT_NAME } from '../components/Mentions';
 import { ME, typingLine, typists } from './logic';
@@ -91,7 +92,7 @@ function useDismiss(open: boolean, close: () => void) {
 
 const headerBtn = 'flex h-8 items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-2.5 text-[13px] font-medium text-ink-700 hover:border-ink-300 hover:bg-ink-50';
 
-function Coworkers() {
+function Coworkers({ cramped }: { cramped: boolean }) {
   const level = useUser((s) => s.level);
   const setLevel = useUser((s) => s.setLevel);
   const [open, setOpen] = useState(false);
@@ -99,13 +100,13 @@ function Coworkers() {
   const current = LEVELS.find((l) => l.id === level) ?? LEVELS[0];
   return (
     <div className="relative" ref={ref}>
-      <button type="button" data-testid="coworkers-button" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)} className={headerBtn}>
+      <button type="button" data-testid="coworkers-button" title="Co-workers" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)} className={headerBtn}>
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden className="text-ink-500">
           <circle cx="6" cy="5.5" r="2.3" />
           <path d="M1.800 13c.3-2.300 2-3.700 4.200-3.700s3.900 1.400 4.200 3.700M10.700 3.400a2.300 2.300 0 0 1 0 4.300M12.300 9.700c1.100.5 1.800 1.600 2 3.300" />
         </svg>
-        Co-workers
-        <span className="text-ink-400">{current.name}</span>
+        {!cramped && 'Co-workers'}
+        <span className={cramped ? '' : 'text-ink-400'}>{current.name}</span>
         <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden className="text-ink-400">
           <path d="M1.5 3.5 L5 7 L8.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
@@ -188,14 +189,19 @@ function Reset() {
 
 function Header() {
   const available = useUser((s) => s.coworkersAvailable);
+  const activityOpen = useUser((s) => s.activityOpen);
+  const toggleActivity = useUser((s) => s.toggleActivity);
+  const working = useUser((s) => inFlight(s.state));
+  // Thread pane and Activity panel both open: the channel column is narrow, so the header sheds detail.
+  const cramped = useUser((s) => s.activityOpen && s.thread !== null);
   const members = useUser((s) => 2 + (s.coworkersAvailable && s.level !== 'off' ? s.names.length : 0));
   return (
     <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-ink-200 px-5">
-      <h1 className="text-[17px] font-bold tracking-tight text-ink-900">
+      <h1 className="min-w-0 truncate text-[17px] font-bold tracking-tight text-ink-900">
         <span className="mr-0.5 font-normal text-ink-400">#</span>
         {CHANNEL}
       </h1>
-      <span className="flex items-center gap-1 text-[13px] text-ink-500" data-testid="user-member-count">
+      <span className={`shrink-0 items-center gap-1 whitespace-nowrap text-[13px] text-ink-500 ${cramped ? 'hidden' : 'flex'}`} data-testid="user-member-count">
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.500" strokeLinecap="round" aria-hidden>
           <circle cx="8" cy="5.500" r="2.500" />
           <path d="M3 13.500c.4-2.600 2.400-4 5-4s4.600 1.400 5 4" />
@@ -203,11 +209,30 @@ function Header() {
         {members} members
       </span>
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        <a href="/" data-testid="system-view-link" className="mr-1 whitespace-nowrap text-[13px] text-ink-400 hover:text-ink-700 hover:underline">
-          Open system view
-        </a>
-        {available && <Coworkers />}
+        {available && <Coworkers cramped={cramped} />}
         <Reset />
+        <button
+          type="button"
+          data-testid="activity-button"
+          aria-pressed={activityOpen}
+          title={activityOpen ? 'Hide what Chorus is doing' : 'Show what Chorus is doing'}
+          onClick={() => toggleActivity()}
+          className={
+            activityOpen
+              ? 'flex h-8 items-center gap-1.5 rounded-lg border border-accent-200 bg-accent-50 px-2.5 text-[13px] font-semibold text-accent-700 hover:border-accent-300'
+              : headerBtn
+          }
+        >
+          <span className={activityOpen ? '' : 'text-ink-500'}>
+            <ActivityIcon />
+          </span>
+          Activity
+          {working > 0 && !activityOpen && (
+            <span data-testid="activity-count" className="flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-500 px-1 text-[11px] font-bold leading-none text-white">
+              {working}
+            </span>
+          )}
+        </button>
       </div>
     </header>
   );
@@ -316,6 +341,20 @@ export default function UserApp() {
   useEffect(() => {
     void boot();
   }, [boot]);
+  // Escape closes the right-hand panel opened last, unless something (the mention menu) used the key.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) useUser.getState().closeTopPanel();
+    };
+    const onResize = () => useUser.getState().fitPanels();
+    onResize();
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
   return (
     <div className="flex h-full min-w-[960px] bg-white" data-testid="user-view">
       <Sidebar />
@@ -328,6 +367,7 @@ export default function UserApp() {
         <UserComposer />
       </main>
       <ThreadPane />
+      <ActivityPanel />
       <Toasts />
     </div>
   );

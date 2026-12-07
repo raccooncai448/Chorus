@@ -12,6 +12,8 @@ export default function ThreadPane() {
   const root = useUser((s) => s.thread);
   const close = useUser((s) => s.closeThread);
   const jump = useUser((s) => s.jump);
+  // Sharing the right side with the Activity panel: take less of it.
+  const beside = useUser((s) => s.activityOpen);
   const { st, threads, timeOf, unread, unreadSeqs } = useChat();
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -21,16 +23,6 @@ export default function ThreadPane() {
   const last = replies.length ? replies[replies.length - 1] : 0;
 
   const checkSeen = useSeen(scroller, unread, root);
-
-  // Escape closes the pane, unless something inside (the mention menu) used the key.
-  useEffect(() => {
-    if (!shown) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) close();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [shown, close]);
 
   // Open at the newest reply; afterwards follow the bottom only when already there.
   useLayoutEffect(() => {
@@ -62,7 +54,7 @@ export default function ThreadPane() {
 
   return (
     <aside
-      className="flex w-[38%] min-w-[340px] max-w-[620px] shrink-0 flex-col border-l border-ink-200 bg-white"
+      className={`u-panel flex shrink-0 flex-col border-l border-ink-200 bg-white ${beside ? 'w-[26%] min-w-[340px] max-w-[400px]' : 'w-[38%] min-w-[340px] max-w-[620px]'}`}
       data-testid="user-thread-pane"
       data-thread={root}
       aria-label="Thread"

@@ -95,7 +95,7 @@ class LLMBrain:
         max_tokens: int = MAX_TOKENS,
         effort: str | None = EFFORT,
         system_prompt: str = AGENT_SYSTEM_PROMPT,
-        tools: list[dict[str, Any]] | None = None,
+        tools: list[dict[str, Any]] | Callable[[], list[dict[str, Any]]] | None = None,
         backoff_s: tuple[float, ...] = BACKOFF_S,
         sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
     ) -> None:
@@ -107,11 +107,18 @@ class LLMBrain:
         self.max_tokens = max_tokens
         self.effort = effort
         self.system_prompt = system_prompt
-        self.tools = list(TOOL_SCHEMAS if tools is None else tools)
+        # A callable is asked before every model call: the chat's toolbox grows while agents work,
+        # and a tool one agent created must be offered to every other agent on its next call.
+        self._tools_source = tools if callable(tools) else None
+        self._static_tools = list(TOOL_SCHEMAS if tools is None or callable(tools) else tools)
         self.backoff_s = backoff_s
         self._sleep = sleep
         self._nudged: dict[str, bool] = {}  # request label -> already asked once to call submit_answer
         self.calls = 0  # model calls made, for metrics and tests
+
+    @property
+    def tools(self) -> list[dict[str, Any]]:
+        return list(self._tools_source()) if self._tools_source is not None else self._static_tools
 
     # ---- the model call ----
 

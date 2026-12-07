@@ -250,3 +250,10 @@ def test_a_thread_reply_can_be_broadcast_to_the_channel(client):
     assert [(m["seq"], m["reply_to"], m["broadcast"]) for m in logged] == [
         (1, None, False), (2, 1, False), (3, 1, True), (4, None, False),
     ]
+
+
+def test_config_reports_market_data_and_sandbox_and_no_keys(client):
+    body = client.get("/api/config").json()
+    assert body["market_data"] == "none" and body["market_data_detail"]
+    assert body["sandbox"] in ("seatbelt", "subprocess")
+    assert "MASSIVE_API_KEY" not in json.dumps(body)

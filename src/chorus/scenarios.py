@@ -195,16 +195,19 @@ class ScenarioBinding:
     def bind_from_messages(self, messages: list[Any]) -> None:
         """Rebuild the binding from a chat's messages (a trace, or recovered state): each
         inbound message, in seq order, is the earliest unbound scenario message with the
-        same sender and text."""
+        same sender and text. A message left over after that (a trace recorded before the
+        scenario's wording changed) is the earliest still unbound scenario message from the
+        same sender."""
         unbound = [m for m in sorted(self.chat.messages, key=lambda m: m.at) if m.id not in self._seq]
-        for msg in sorted(messages, key=lambda m: m.seq):
-            if msg.is_agent or msg.seq in self._mid:
-                continue
-            for sm in unbound:
-                if sm.sender == msg.sender and sm.text == msg.text:
-                    self.bind(msg.seq, sm.id)
-                    unbound.remove(sm)
-                    break
+        for exact in (True, False):
+            for msg in sorted(messages, key=lambda m: m.seq):
+                if msg.is_agent or msg.seq in self._mid:
+                    continue
+                for sm in unbound:
+                    if sm.sender == msg.sender and (sm.text == msg.text or not exact):
+                        self.bind(msg.seq, sm.id)
+                        unbound.remove(sm)
+                        break
 
     def seq_of(self, mid: str) -> int | None:
         return self._seq.get(mid)

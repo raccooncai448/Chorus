@@ -15,7 +15,7 @@ from chorus.sim import invariants, metrics, runner
 
 PEOPLE = ["Alice", "Bob", "Carol", "Dave", "Erin", "Frank"]
 ASSETS = ["BTC", "ETH", "SOL", "AVAX", "DOGE"]
-NEW_TEXTS = ["what's {a} trading at?", "summarize {a} funding rates this week", "open interest on {a}?"]
+NEW_TEXTS = ["what's {a} trading at?", "summarize {a} price action this week", "{a} volatility this month?"]
 AMEND_TEXTS = ["make it the last 30 days", "hourly, not daily", "include {a} too", "actually do {a} instead"]
 FOLLOW_TEXTS = ["and the same for {a}", "same for {a}", "now compare that with {a}"]
 CHATTER_TEXTS = ["lol", "just open the app", "{a} is going to zero", "who's long {a}?", "brb", "classic"]

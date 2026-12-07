@@ -79,18 +79,25 @@ function ReplyBar({
   );
 }
 
-const SUGGESTIONS = ['@Chorus what is the BTC price?', '@Chorus compare funding rates for ETH and SOL', '@Chorus open interest for DOGE'];
+const SUGGESTIONS = ['@Chorus what is the BTC price?', '@Chorus compare ETH and SOL over the last 30 days', '@Chorus how has NVDA done this month?'];
 
 function Intro({ empty }: { empty: boolean }) {
   const suggest = useUser((s) => s.suggest);
+  const marketData = useUser((s) => s.config?.market_data);
+  const dataNote = marketData === 'simulated' ? 'Market data is simulated (no data key)' : marketData === 'none' ? 'No market-data key configured' : null;
   return (
     <div className="px-5 pb-4 pt-10" data-testid="user-intro">
       <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-ink-100 text-[24px] font-semibold text-ink-500">#</div>
       <h2 className="mt-3 text-[22px] font-bold leading-7 tracking-tight text-ink-900">This is the very beginning of #{CHANNEL}</h2>
       <p className="mt-1 max-w-[640px] text-[15px] leading-[22px] text-ink-600">
-        Ask <span className="mention">@Chorus</span> for prices, funding rates and open interest for BTC, ETH, SOL, AVAX and DOGE. Mention{' '}
+        Ask <span className="mention">@Chorus</span> about prices, price history, performance and news for crypto and US stocks. Mention{' '}
         <span className="mention">@Chorus</span> or just ask.
       </p>
+      {dataNote && (
+        <p className="mt-1 text-[12px] leading-5 text-ink-400" data-testid="user-data-note">
+          {dataNote}
+        </p>
+      )}
       {empty && (
         <div className="mt-4 flex flex-wrap gap-2">
           {SUGGESTIONS.map((s) => (

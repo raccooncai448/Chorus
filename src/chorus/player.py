@@ -49,7 +49,7 @@ class LiveKit:
     def brain_factory(self, rt: ChatRuntime, agent: Agent) -> Any:
         from chorus import live
 
-        return live.make_brain(rt.settings, self.client)
+        return live.make_brain(rt.settings, self.client, toolbox=rt.toolbox)
 
     @property
     def tool_runner(self) -> Any:

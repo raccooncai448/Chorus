@@ -152,7 +152,7 @@ def validate(d: Decision, msg: Message, cands: list[Request], state: ChatState, 
 
 
 # No model in mock mode: an unaddressed question that names something the agent can look up.
-_ASK_RE = re.compile(r"\b(btc|eth|sol|avax|doge|price|trading at|funding|open interest)\b", re.IGNORECASE)
+_ASK_RE = re.compile(r"\b(btc|eth|sol|avax|doge|nvda|aapl|spy|price|trading at|volatility|returns?|news)\b", re.IGNORECASE)
 
 
 class HeuristicClassifier:

@@ -225,3 +225,50 @@ body {
     opacity: 0.6;
   }
 }
+
+/* The user view's right-hand panels (thread, Activity) ease in. */
+@keyframes u-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.u-panel {
+  animation: u-panel-in 160ms ease-out;
+}
+@keyframes u-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.u-pulse {
+  animation: u-pulse 1600ms ease-in-out infinite;
+}
+.u-spinner {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  border: 1.5px solid #c3ccf7;
+  border-top-color: #4c5bdc;
+  animation: u-spin 900ms linear infinite;
+}
+@keyframes u-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .u-panel,
+  .u-pulse,
+  .u-spinner {
+    animation: none;
+  }
+}

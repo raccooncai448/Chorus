@@ -15,14 +15,14 @@ messages:
   - {id: c7, at: 4.2, from: Dave, text: my app keeps logging me out, expect: {kind: CHATTER}}
   - {id: c8, at: 4.9, from: Carol, text: classic, expect: {kind: CHATTER}}
   - {id: c9, at: 5.6, from: Bob, text: did you see that wick, expect: {kind: CHATTER}}
-  - {id: c10, at: 6.3, from: Bob, text: '@agent SOL funding rates this week', expect: {kind: NEW}}
+  - {id: c10, at: 6.3, from: Bob, text: '@agent SOL price action this week', expect: {kind: NEW}}
   - {id: c11, at: 7.0, from: Dave, text: i'm just here for the memes, expect: {kind: CHATTER}}
   - {id: c12, at: 7.7, from: Carol, text: ETH gas is fine for once, expect: {kind: CHATTER}}
   - {id: c13, at: 8.4, from: Bob, text: 'lunch?', expect: {kind: CHATTER}}
   - {id: c14, at: 9.1, from: Alice, text: brb, expect: {kind: CHATTER}}
   - {id: c15, at: 9.8, from: Dave, text: 'DOGE is not a real asset, discuss', expect: {kind: CHATTER}}
   - {id: c16, at: 10.5, from: Carol, text: it is to me, expect: {kind: CHATTER}}
-  - {id: c17, at: 11.2, from: Carol, text: '@agent what''s the open interest on ETH?', expect: {kind: NEW}}
+  - {id: c17, at: 11.2, from: Carol, text: '@agent how volatile has ETH been this month?', expect: {kind: NEW}}
   - {id: c18, at: 11.9, from: Alice, text: the weekend pump is a myth, expect: {kind: CHATTER}}
   - {id: c19, at: 12.6, from: Dave, text: 'source: trust me', expect: {kind: CHATTER}}
   - {id: c20, at: 13.3, from: Carol, text: ok back, expect: {kind: CHATTER}}

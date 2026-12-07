@@ -10,6 +10,8 @@ export interface Config {
   /** Present and true when the server can simulate co-workers (Alice, Bob, ...). */
   coworkers_available?: boolean;
   coworker_model?: string;
+  /** `simulated`: the numbers are made up. `none`: no market-data key is configured. */
+  market_data?: 'live' | 'simulated' | 'none' | (string & {});
   /** The server's settings (KEEP_ALIVE_S, MAX_ACTIVE_THREADS_PER_CHAT, ...). */
   defaults: Record<string, unknown>;
 }

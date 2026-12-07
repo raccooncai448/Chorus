@@ -277,7 +277,9 @@ describe('user view', () => {
     expect(screen.getByPlaceholderText('Message #trading-desk')).toBeTruthy();
     expect(screen.getAllByTestId('user-member').map((m) => m.getAttribute('data-name'))).toEqual(['User', 'Chorus', 'Alice', 'Bob', 'Carol', 'Dave']);
     expect(screen.getByTestId('user-member-count').textContent).toContain('6 members');
-    expect(screen.getByTestId('system-view-link').getAttribute('href')).toBe('/');
+    // The internals are one click away in the Activity panel, not a navigation.
+    expect(screen.queryByTestId('system-view-link')).toBeNull();
+    expect(screen.getByTestId('activity-button').getAttribute('aria-pressed')).toBe('false');
     for (const id of ['system-column', 'timeline', 'drawer', 'transport', 'chat-panel']) expect(screen.queryByTestId(id)).toBeNull();
   });
 

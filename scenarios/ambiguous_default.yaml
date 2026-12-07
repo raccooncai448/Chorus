@@ -2,7 +2,7 @@ name: ambiguous_default
 description: The classifier is unsure whether a message amends a request. The non-destructive default makes it a flagged follow-up and leaves the target alone.
 people: [Alice]
 messages:
-  - {id: m1, at: 0.0, from: Alice, text: '@agent BTC funding rates this week', expect: {kind: NEW}}
+  - {id: m1, at: 0.0, from: Alice, text: '@agent BTC price action this week', expect: {kind: NEW}}
   - {id: m2, at: 1.0, from: Alice, text: 'also ETH', expect: {kind: AMEND, target: m1, confidence: 0.3}}
 mock:
   work:

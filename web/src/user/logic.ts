@@ -2,7 +2,7 @@
 // "for you", what is still unread, and what the tab title says.
 import { ASSISTANT_NAME, mentionsName, USER_NAME } from '../components/Mentions';
 import type { ChatThreads, UIState } from '../state/reducer';
-import type { Message } from '../state/types.gen';
+import type { ChorusEvent, Message, Request } from '../state/types.gen';
 
 export const ME = USER_NAME;
 
@@ -146,4 +146,392 @@ export function typingLine(names: string[]): string {
 export function typists(typing: Record<string, number>, assistantWorking: boolean): string[] {
   const names = Object.keys(typing).filter((n) => n !== ASSISTANT_NAME);
   return assistantWorking ? [...names, ASSISTANT_NAME] : names;
+}
+
+// ---- the Activity panel: what Chorus is doing, one row per request ----
+
+/** A tool call that has started and not finished. */
+export interface ToolCall {
+  eid: number;
+  tool: string;
+  args: Record<string, unknown>;
+  /** The sub-agent that made the call (`args._sub`), or null for the worker itself. */
+  sub: number | null;
+}
+
+/** What the request rows need beyond the folded board: calls in flight and wall-clock marks. */
+export interface RequestWork {
+  calls: ToolCall[];
+  /** True from creation (or a re-opening amendment) until the request settles or ends. */
+  open: boolean;
+  /** Wall-clock ms the request was created or last re-opened. */
+  openedAt: number;
+  /** Wall-clock ms a worker picked it up since then, or null while it waits. */
+  startedAt: number | null;
+  /** Wall-clock ms of the reply that settled it, or null. */
+  answeredAt: number | null;
+}
+export type Work = Record<string, RequestWork>;
+
+const subOf = (args: unknown): number | null => {
+  const v = (args as { _sub?: unknown } | null | undefined)?._sub;
+  return typeof v === 'number' ? v : null;
+};
+
+/**
+ * Fold one event into the per-request work state. Pure; returns the same object
+ * when the event changes nothing. `tool_finished` carries no call id, so it ends
+ * the oldest call of that tool for the request (of that sub-agent, when it says).
+ */
+export function foldWork(w: Work, ev: ChorusEvent): Work {
+  const at = Date.parse(ev.ts);
+  const put = (rid: string, patch: Partial<RequestWork>): Work => ({
+    ...w,
+    [rid]: { ...(w[rid] ?? { calls: [], open: true, openedAt: at, startedAt: null, answeredAt: null }), ...patch },
+  });
+  switch (ev.type) {
+    case 'request_created':
+      return put(ev.payload.request.id, { calls: [], open: true, openedAt: at, startedAt: null, answeredAt: null });
+    case 'request_amended': {
+      const r = ev.payload.request;
+      if (w[r.id]?.open || r.status !== 'active' || r.settled) return w;
+      return put(r.id, { open: true, openedAt: at, startedAt: null, answeredAt: null });
+    }
+    case 'request_started': {
+      const rid = ev.payload.request.id;
+      return w[rid]?.startedAt != null ? w : put(rid, { startedAt: at });
+    }
+    case 'request_restarted':
+      return put(ev.payload.request.id, { calls: [], startedAt: null });
+    case 'request_cancelled':
+    case 'request_failed':
+      return put(ev.payload.request.id, { calls: [], open: false });
+    case 'tool_started': {
+      const p = ev.payload;
+      return put(p.request_id, { calls: [...(w[p.request_id]?.calls ?? []), { eid: ev.eid, tool: p.tool, args: p.args ?? {}, sub: subOf(p.args) }] });
+    }
+    case 'tool_finished': {
+      const p = ev.payload as typeof ev.payload & { args?: unknown; sub?: unknown };
+      const calls = w[p.request_id]?.calls ?? [];
+      const sub = typeof p.sub === 'number' ? p.sub : subOf(p.args);
+      let i = calls.findIndex((c) => c.tool === p.tool && c.sub === sub);
+      if (i < 0) i = calls.findIndex((c) => c.tool === p.tool);
+      if (i < 0) return w;
+      let left = calls.filter((_, k) => k !== i);
+      // Sub-agents live inside a delegate call: once none is running, nothing of theirs is either.
+      if (!left.some((c) => c.tool === 'delegate' && c.sub === null)) left = left.filter((c) => c.sub === null);
+      return put(p.request_id, { calls: left });
+    }
+    case 'reply_posted': {
+      const { request: r, kind } = ev.payload;
+      if (kind === 'answer' || kind === 'correction') return r.settled ? put(r.id, { calls: [], open: false, answeredAt: at }) : w;
+      return put(r.id, { calls: [], open: false });
+    }
+    default:
+      return w;
+  }
+}
+
+export type RequestStatus = 'queued' | 'working' | 'updating' | 'answered' | 'cancelled' | 'failed';
+export const STATUS_LABEL: Record<RequestStatus, string> = {
+  queued: 'Queued',
+  working: 'Working',
+  updating: 'Updating',
+  answered: 'Answered',
+  cancelled: 'Cancelled',
+  failed: 'Failed',
+};
+
+/** The one word the panel shows for a request. "Updating": amended after an answer was already posted. */
+export function requestStatus(r: Request): RequestStatus {
+  if (r.status === 'cancelled') return 'cancelled';
+  if (r.status === 'failed') return 'failed';
+  if (r.settled) return 'answered';
+  if (r.emitted !== null && r.emitted !== undefined) return 'updating';
+  return r.phase === 'queued' ? 'queued' : 'working';
+}
+
+export const isInFlight = (s: RequestStatus) => s === 'queued' || s === 'working' || s === 'updating';
+
+export const BUILTIN_TOOLS: readonly string[] = ['submit_answer', 'board_search', 'board_get', 'delegate', 'create_tool', 'list_tools'];
+/** Anything that is not built in was written by a worker into the chat's shared toolbox. */
+export const isToolboxTool = (tool: string) => !BUILTIN_TOOLS.includes(tool);
+
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+
+/** Up to two short scalar argument values, e.g. "NVDA, 30d". */
+function shortArgs(args: Record<string, unknown>): string {
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(args)) {
+    if (k.startsWith('_')) continue;
+    const text = typeof v === 'string' ? v.trim() : typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
+    if (!text || text.length > 24) continue;
+    out.push(text);
+    if (out.length === 2) break;
+  }
+  return out.join(', ');
+}
+
+/**
+ * A tool call in plain words: "Writing a tool · price_history", "Reading the board · R1",
+ * and for a toolbox tool "Using price_history · NVDA, 30d".
+ */
+export function toolPhrase(tool: string, args: Record<string, unknown> = {}, label?: (rid: string) => string | undefined): string {
+  const withArg = (verb: string, arg: string) => (arg ? `${verb} · ${firstLine(arg, 36)}` : verb);
+  switch (tool) {
+    case 'create_tool':
+      return withArg('Writing a tool', str(args.name));
+    case 'list_tools':
+      return 'Checking the toolbox';
+    case 'board_search':
+      return withArg('Searching the board', str(args.query) || str(args.q) || shortArgs(args));
+    case 'board_get': {
+      const id = str(args.request_id) || str(args.label) || str(args.request) || str(args.id) || shortArgs(args);
+      return withArg('Reading the board', label?.(id) ?? id);
+    }
+    case 'delegate':
+      return withArg('Delegating', str(args.task));
+    case 'noop': // the mock worker's stand-in for real work
+      return 'Working…';
+    case 'submit_answer':
+      return 'Checking before posting…';
+    default:
+      return withArg(`Using ${tool}`, shortArgs(args));
+  }
+}
+
+// ---- the toolbox: tools the workers wrote for this chat ----
+
+export interface ToolboxTool {
+  name: string;
+  description: string;
+  /** JSON Schema of the arguments. */
+  parameters: unknown;
+  /** Python source. */
+  code: string;
+  /** The request whose worker wrote this version. */
+  by: string;
+  /** 1 when first written, +1 each time the name is written again. */
+  version: number;
+  /** eid of the event that created this version: newest first in the list. */
+  createdEid: number;
+  /** Wall-clock ms it was last created or used, for the brief highlight. */
+  touchedAt: number;
+}
+
+export interface Toolbox {
+  tools: Record<string, ToolboxTool>;
+  /** `tool_started` count per toolbox tool name, sub-agent calls included. */
+  uses: Record<string, number>;
+  /** Tool name -> the requests that used it. */
+  users: Record<string, string[]>;
+  /** Request id -> the tool names it wrote. */
+  wrote: Record<string, string[]>;
+  /** `create_tool` calls that have started and not finished, oldest first. */
+  pending: { agent: string; request: string; args: Record<string, unknown> }[];
+}
+
+export const emptyToolbox = (): Toolbox => ({ tools: {}, uses: {}, users: {}, wrote: {}, pending: [] });
+
+/**
+ * Fold one event into the toolbox. A tool exists once its `create_tool` call finishes
+ * with ok=true; the finish is matched to the oldest unfinished start of the same agent
+ * and request. Pure; returns the same object when nothing changes.
+ */
+export function foldToolbox(tb: Toolbox, ev: ChorusEvent): Toolbox {
+  const at = Date.parse(ev.ts);
+  if (ev.type === 'tool_started') {
+    const p = ev.payload;
+    if (p.tool === 'create_tool') return { ...tb, pending: [...tb.pending, { agent: p.agent_id, request: p.request_id, args: p.args ?? {} }] };
+    if (!isToolboxTool(p.tool)) return tb;
+    const users = tb.users[p.tool] ?? [];
+    const tool = tb.tools[p.tool];
+    return {
+      ...tb,
+      uses: { ...tb.uses, [p.tool]: (tb.uses[p.tool] ?? 0) + 1 },
+      users: users.includes(p.request_id) ? tb.users : { ...tb.users, [p.tool]: [...users, p.request_id] },
+      tools: tool ? { ...tb.tools, [p.tool]: { ...tool, touchedAt: at } } : tb.tools,
+    };
+  }
+  if (ev.type === 'tool_finished' && ev.payload.tool === 'create_tool') {
+    const p = ev.payload;
+    const i = tb.pending.findIndex((c) => c.agent === p.agent_id && c.request === p.request_id);
+    if (i < 0) return tb;
+    const { args } = tb.pending[i];
+    const pending = tb.pending.filter((_, k) => k !== i);
+    const name = str(args.name);
+    if (!p.ok || !name) return { ...tb, pending };
+    const wrote = tb.wrote[p.request_id] ?? [];
+    return {
+      ...tb,
+      pending,
+      tools: {
+        ...tb.tools,
+        [name]: {
+          name,
+          description: str(args.description),
+          parameters: args.parameters ?? null,
+          code: str(args.code),
+          by: p.request_id,
+          version: (tb.tools[name]?.version ?? 0) + 1,
+          createdEid: ev.eid,
+          touchedAt: at,
+        },
+      },
+      wrote: wrote.includes(name) ? tb.wrote : { ...tb.wrote, [p.request_id]: [...wrote, name] },
+    };
+  }
+  return tb;
+}
+
+export interface ToolRow extends ToolboxTool {
+  /** Label of the request that wrote it, e.g. "R2". */
+  byLabel: string;
+  uses: number;
+  /** The arguments, compactly: "symbol: string, days?: integer". */
+  params: string;
+}
+
+/** A JSON Schema's properties on one line; optional ones carry a "?". */
+export function paramsLine(schema: unknown): string {
+  const s = schema as { properties?: Record<string, { type?: unknown }>; required?: unknown } | null;
+  if (!s || typeof s !== 'object' || !s.properties || typeof s.properties !== 'object') return '';
+  const required = Array.isArray(s.required) ? s.required : [];
+  return Object.entries(s.properties)
+    .map(([k, v]) => `${k}${required.includes(k) ? '' : '?'}: ${typeof v?.type === 'string' ? v.type : Array.isArray(v?.type) ? v.type.join(' | ') : 'any'}`)
+    .join(', ');
+}
+
+/** The toolbox as the panel lists it, newest first. */
+export function toolRows(st: UIState, tb: Toolbox): ToolRow[] {
+  return Object.values(tb.tools)
+    .sort((a, b) => b.createdEid - a.createdEid)
+    .map((t) => ({ ...t, byLabel: st.requests[t.by]?.label ?? t.by, uses: tb.uses[t.name] ?? 0, params: paramsLine(t.parameters) }));
+}
+
+export interface NowLine {
+  text: string;
+  /** Calls sub-agents have in flight, shown nested under the line. */
+  subs: { key: number; text: string }[];
+}
+
+/** What the worker on an in-flight request is doing right now, from its calls in flight and its phase. */
+export function nowLine(st: UIState, work: Work, rid: string): NowLine | null {
+  const r = st.requests[rid];
+  if (!r) return null;
+  const status = requestStatus(r);
+  if (!isInFlight(status)) return null;
+  const label = (id: string) => st.requests[id]?.label;
+  const calls = work[rid]?.calls ?? [];
+  const delegates = calls.filter((c) => c.tool === 'delegate' && c.sub === null).length;
+  if (delegates > 0) {
+    return {
+      text: `${delegates} sub-agent${delegates === 1 ? '' : 's'} working`,
+      subs: calls.filter((c) => c.sub !== null).map((c) => ({ key: c.eid, text: `sub-agent ${c.sub} · ${toolPhrase(c.tool, c.args, label)}` })),
+    };
+  }
+  const own = calls.filter((c) => c.sub === null);
+  if (own.length) {
+    const c = own[own.length - 1];
+    return { text: toolPhrase(c.tool, c.args, label), subs: [] };
+  }
+  const agent = st.agentIds.map((id) => st.agents[id]).find((a) => a.live && a.current_request === rid);
+  if (agent?.phase === 'submitting') return { text: 'Checking before posting…', subs: [] };
+  if (status === 'queued') return null;
+  return { text: 'Thinking…', subs: [] };
+}
+
+export interface Badge {
+  /** Unique within a request; `wrote:<tool>` and `reused:<tool>` for toolbox badges. */
+  key: string;
+  text: string;
+  tip?: string;
+}
+
+export const STALE_TIP = 'A draft answer was out of date by the time it was ready, so it was discarded and redone';
+
+/** Things that happened to a request and are worth a small badge. */
+export function badgesOf(st: UIState, rid: string, tb?: Toolbox): Badge[] {
+  const r = st.requests[rid];
+  if (!r) return [];
+  const out: Badge[] = [];
+  const marks = st.tracks[rid]?.marks ?? [];
+  const amends = r.turns.filter((t) => t.kind === 'amend').length;
+  if (amends > 0) out.push({ key: 'amended', text: amends > 1 ? `amended ×${amends}` : 'amended' });
+  if (r.depends_on) out.push({ key: 'followup', text: `follow-up of ${st.requests[r.depends_on]?.label ?? r.depends_on}` });
+  if (marks.some((m) => m.kind === 'stale')) out.push({ key: 'stale', text: 'stale draft discarded', tip: STALE_TIP });
+  if (marks.some((m) => m.kind === 'correction')) out.push({ key: 'correction', text: 'correction sent' });
+  if (r.restarts > 0) out.push({ key: 'restarted', text: 'restarted' });
+  if (tb) {
+    for (const name of tb.wrote[rid] ?? []) out.push({ key: `wrote:${name}`, text: `wrote ${name}` });
+    // Reuse is the point of the toolbox: a tool some other request's worker wrote.
+    for (const t of Object.values(tb.tools)) {
+      if (t.by !== rid && !(tb.wrote[rid] ?? []).includes(t.name) && (tb.users[t.name] ?? []).includes(rid)) out.push({ key: `reused:${t.name}`, text: `reused ${t.name}` });
+    }
+  }
+  return out;
+}
+
+export interface ActivityRow {
+  id: string;
+  label: string;
+  requester: string;
+  title: string;
+  status: RequestStatus;
+  now: NowLine | null;
+  /** The worker that last picked the request up, e.g. "A2". */
+  agent: string | null;
+  /** Wall-clock ms the current stretch of work began (in flight only). */
+  since: number | null;
+  /** How long the last stretch took, from asking to the settling reply (answered only). */
+  answeredMs: number | null;
+  badges: Badge[];
+  /** The message that created the request. */
+  origin: number;
+}
+
+/** The board as the panel lists it: in-flight requests on top, newest first within each group. */
+export function activityRows(st: UIState, work: Work, tb?: Toolbox): ActivityRow[] {
+  const rows = st.requestIds.map((id): ActivityRow => {
+    const r = st.requests[id];
+    const status = requestStatus(r);
+    const w = work[id];
+    const live = isInFlight(status);
+    return {
+      id,
+      label: r.label,
+      requester: r.requester,
+      title: firstLine(r.turns.find((t) => t.kind === 'create')?.text ?? st.messages[r.origin_seq]?.text ?? '', 140),
+      status,
+      now: nowLine(st, work, id),
+      agent: st.requestAgent[id] ?? null,
+      since: live && w ? (w.startedAt ?? w.openedAt) : null,
+      answeredMs: status === 'answered' && w?.answeredAt != null ? Math.max(0, w.answeredAt - w.openedAt) : null,
+      badges: badgesOf(st, id, tb),
+      origin: r.origin_seq,
+    };
+  });
+  rows.reverse();
+  return [...rows.filter((r) => isInFlight(r.status)), ...rows.filter((r) => !isInFlight(r.status))];
+}
+
+/** The panel's one-line summary: "3 working · 12 answered · 3 tools". */
+export function activitySummary(st: UIState, tb?: Toolbox): string {
+  let working = 0;
+  let answered = 0;
+  for (const id of st.requestIds) {
+    const s = requestStatus(st.requests[id]);
+    if (isInFlight(s)) working++;
+    else if (s === 'answered') answered++;
+  }
+  const tools = tb ? Object.keys(tb.tools).length : 0;
+  const parts = [working > 0 ? `${working} working` : '', answered > 0 ? `${answered} answered` : '', tools > 0 ? `${tools} tool${tools === 1 ? '' : 's'}` : ''].filter(Boolean);
+  return parts.join(' · ') || 'Idle';
+}
+
+/** "4.2 s", "42 s", "1m 05s". */
+export function fmtDuration(ms: number, precise = false): string {
+  const s = Math.max(0, ms) / 1000;
+  if (s < 60) return precise && s < 10 ? `${s.toFixed(1)} s` : `${Math.floor(s)} s`;
+  return `${Math.floor(s / 60)}m ${String(Math.floor(s % 60)).padStart(2, '0')}s`;
 }

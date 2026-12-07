@@ -2,7 +2,7 @@ name: cancel_midflight
 description: The requester says never mind, by reply-to, while the agent is working. The request is cancelled and acknowledged; no answer is posted.
 people: [Alice]
 messages:
-  - {id: m1, at: 0.0, from: Alice, text: '@agent hourly BTC funding for the last 60 days', expect: {kind: NEW}}
+  - {id: m1, at: 0.0, from: Alice, text: '@agent hourly BTC prices for the last 30 days', expect: {kind: NEW}}
   - {id: m2, at: 2.0, from: Alice, reply_to: m1, text: 'never mind', expect: {kind: CANCEL, target: m1}}
 mock:
   work:

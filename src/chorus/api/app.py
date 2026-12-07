@@ -173,8 +173,8 @@ def create_app(
         app.state.server = srv
         if not do_probe:
             srv.live_status = live_mod.LiveStatus(False, "The server was started in mock mode.")
-        elif cfg.ANTHROPIC_API_KEY:
-            srv.live_status = await live_mod.probe(cfg)
+        else:
+            srv.live_status = await live_mod.probe(cfg)  # also the market-data key and the tool sandbox
             if srv.live_status.available:
                 srv.kit = LiveKit.create(cfg)
         log.info("%s", srv.live_status.detail)
@@ -229,6 +229,9 @@ def create_app(
             agent_model=srv.settings.AGENT_MODEL,
             coworkers_available=srv.coworkers_available,
             coworker_model=srv.settings.COWORKER_MODEL,
+            market_data=srv.live_status.market_data,  # type: ignore[arg-type]
+            market_data_detail=srv.live_status.market_data_detail,
+            sandbox=srv.live_status.sandbox,  # type: ignore[arg-type]
             defaults=srv.settings.public(),
         )
 

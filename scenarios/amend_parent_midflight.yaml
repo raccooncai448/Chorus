@@ -2,7 +2,7 @@ name: amend_parent_midflight
 description: The parent is amended after its answer while its follow-up is in flight. The parent's correction is posted before the follow-up's answer.
 people: [Alice]
 messages:
-  - {id: m1, at: 0.0, from: Alice, text: '@agent BTC funding rates this week', expect: {kind: NEW}}
+  - {id: m1, at: 0.0, from: Alice, text: '@agent BTC price action this week', expect: {kind: NEW}}
   - {id: m2, at: 3.0, from: Alice, text: 'and the same for ETH', expect: {kind: FOLLOW_UP, target: m1}}
   - {id: m3, at: 4.0, from: Alice, reply_to: m1, text: 'actually make it the last 30 days', expect: {kind: AMEND, target: m1}}
 mock:

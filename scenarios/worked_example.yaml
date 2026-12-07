@@ -6,7 +6,7 @@ live:                                     # extra settings for live runs
   router: live                            # live (default) or oracle
   overrides: {TOOL_LATENCY_SCALE: 2.0, SUBMIT_DELAY_S: 1.5}
 messages:
-  - {id: m1, at: 0.0, from: Alice, text: '@agent summarize this week''s BTC funding rates', expect: {kind: NEW}}
+  - {id: m1, at: 0.0, from: Alice, text: '@agent summarize this week''s BTC price action', expect: {kind: NEW}}
   - {id: m2, at: 1.0, from: Bob, text: '@agent what''s ETH trading at?', expect: {kind: NEW}}
   - {id: m3, at: 2.0, from: Carol, text: 'lol bob just open the app', expect: {kind: CHATTER}}
   - id: m4
@@ -27,7 +27,7 @@ messages:
     at: 25.0
     live_after: {event: reply_posted, request: m1, nth: 1, delay: 4.0}
     from: Alice
-    text: 'wait, hourly averages not daily'
+    text: 'wait, hourly not daily'
     expect: {kind: AMEND, target: m1}
 kills: []                                 # e.g. [{at: 3.0, request: m1}] kills the live agent of m1's thread
 expect_failures: []                       # creating-message ids of requests allowed to fail (I11)

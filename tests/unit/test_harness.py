@@ -398,3 +398,111 @@ def test_cancel_while_tool_calls_are_pending_closes_them():
     assert last[0] == {"type": "tool_result", "tool_use_id": "t2", "content": "Interrupted: this request ended.", "is_error": True}
     assert last[-1]["text"] == "[R1 was cancelled]"
     assert state.agents["A1"].phase == "idle"
+
+
+# ---- the tool context (ctx) and the shared toolbox ----
+
+
+def test_a_four_argument_runner_gets_the_context():
+    from chorus.agents.tools import ToolContext
+
+    seen = []
+
+    async def tool_runner(name, args, settings, ctx):
+        seen.append((name, ctx))
+        return ToolResult("ok")
+
+    calls = ToolCalls([
+        ToolCall("t1", "delegate", {"task": "a"}), ToolCall("t2", "board_search", {"query": "x"}),
+        ToolCall("t3", "delegate", {"task": "b"}),
+    ])
+    events, _brains, state, agent = canned_run([calls], tool_runner=tool_runner)
+    ctxs = {n + str(i): c for i, (n, c) in enumerate(seen)}
+    assert all(isinstance(c, ToolContext) for c in ctxs.values())
+    assert [c.sub for _, c in seen] == [1, None, 2]  # a delegate's 1-based index among the step's delegates
+    c = seen[0][1]
+    assert (c.chat_id, c.request_id, c.request_label, c.agent_id, c.is_child) == ("c", "c:1", "R1", "A1", False)
+    assert c.state is state and c.toolbox is agent.rt.toolbox and c.llm_permits is agent.rt.llm_permits
+    assert c.runner is tool_runner and c.model == agent.rt.settings.AGENT_MODEL
+    started = [e.payload for e in events if e.type == "tool_started"]
+    assert [(p.tool, p.args) for p in started] == [("delegate", {"task": "a"}), ("board_search", {"query": "x"}), ("delegate", {"task": "b"})]
+
+
+def test_the_context_emit_hook_logs_under_the_parent():
+    async def tool_runner(name, args, settings, ctx):
+        ctx.emit("tool_started", tool="price_stats", args={"symbol": "BTC", "_sub": ctx.sub})
+        ctx.emit("tool_finished", tool="price_stats", ms=1.0, ok=True)
+        return ToolResult("ok")
+
+    events, _brains, _state, _ = canned_run([ToolCalls([ToolCall("t1", "delegate", {"task": "a"})])], tool_runner=tool_runner)
+    tools = [(e.type, e.actor, e.payload.agent_id, e.payload.request_id, e.payload.tool) for e in events if e.type.startswith("tool_")]
+    assert tools == [
+        ("tool_started", "agent:A1", "A1", "c:1", "delegate"),
+        ("tool_started", "agent:A1", "A1", "c:1", "price_stats"),
+        ("tool_finished", "agent:A1", "A1", "c:1", "price_stats"),
+        ("tool_finished", "agent:A1", "A1", "c:1", "delegate"),
+    ]
+    child = next(e for e in events if e.type == "tool_started" and e.payload.tool == "price_stats")
+    assert child.payload.args == {"symbol": "BTC", "_sub": 1}
+    from chorus.sim import invariants as inv
+
+    assert [v for v in inv.check(events, "sim") if "tool" in str(v).lower()] == []
+
+
+def test_the_real_runner_creates_and_lists_tools_per_chat_and_the_log_rebuilds_them():
+    from chorus.agents.toolbox import Toolbox
+    from chorus.agents.tools import run_tool
+
+    code = "def run(args):\n    return 1\n"
+    make = {"name": "price_stats", "description": "Stats.", "parameters": {"type": "object", "properties": {}}, "code": code}
+    bad = {**make, "name": "broken_tool", "code": "import os"}
+    step = ToolCalls([ToolCall("t1", "create_tool", make), ToolCall("t2", "create_tool", bad), ToolCall("t3", "list_tools", {})])
+
+    async def body(engine):
+        events = []
+        engine.subscribe(events.append)
+        rt = engine.create_chat("c", brain_factory=lambda rt, agent: Canned(rt, [step]), tool_runner=run_tool)
+        other = engine.create_chat("d", tool_runner=run_tool)
+        rt.post_message("Alice", "@agent x")
+        await asyncio.sleep(30.0)
+        return events, rt.toolbox, other.toolbox, engine.store.rows("c")
+
+    events, box, other_box, rows = with_engine(body)
+    assert list(box.tools) == ["price_stats"] and box.get("price_stats").author == "R1"
+    assert len(other_box) == 0  # a toolbox belongs to one chat: a new chat starts blank
+    fin = [(e.payload.tool, e.payload.ok) for e in events if e.type == "tool_finished"]
+    assert fin == [("create_tool", True), ("create_tool", False), ("list_tools", True)]
+    started = next(e for e in events if e.type == "tool_started")
+    assert started.payload.args == make  # the event carries everything needed to rebuild the tool
+    rebuilt = Toolbox().rebuild(rows, {"c:1": "R1"})
+    assert rebuilt.listing() == box.listing()
+
+
+def test_recovery_rebuilds_the_toolbox_from_the_log(tmp_path):
+    from chorus.agents.tools import run_tool
+    from chorus.clock import run_virtual
+    from chorus.config import sim_settings
+    from chorus.engine import Engine
+
+    db = str(tmp_path / "t.db")
+    code = "def run(args):\n    return 1\n"
+    make = {"name": "price_stats", "description": "Stats.", "parameters": {"type": "object", "properties": {}}, "code": code}
+
+    async def first():
+        engine = Engine(sim_settings(), mode="sim", db_path=db)
+        rt = engine.create_chat("c", brain_factory=lambda rt, agent: Canned(rt, [ToolCalls([ToolCall("t1", "create_tool", make)])]), tool_runner=run_tool)
+        rt.post_message("Alice", "@agent x")
+        await asyncio.sleep(30.0)
+        listing = rt.toolbox.listing()
+        await engine.shutdown()
+        return listing
+
+    async def second():
+        engine = Engine(sim_settings(), mode="sim", db_path=db, recover=True)
+        (rt,) = engine.recover_chats()
+        listing = rt.toolbox.listing()
+        await engine.shutdown()
+        return listing
+
+    before = run_virtual(first())
+    assert [t["name"] for t in before] == ["price_stats"] and run_virtual(second()) == before

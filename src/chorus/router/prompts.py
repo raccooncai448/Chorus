@@ -27,7 +27,7 @@ CLASSIFY_TOOL: dict[str, Any] = {
 }
 
 SYSTEM_PROMPT = """\
-You route messages for an assistant named Chorus that lives in a group chat about crypto markets. \
+You route messages for an assistant named Chorus that lives in a group chat about markets (crypto and US stocks). \
 It is addressed as @Chorus; @agent is an accepted alias and means exactly the same. \
 People in the chat ask @Chorus for things; each thing asked for is tracked as a request with a label \
 (R1, R2, ...). Several requests are usually open at once, and people keep talking to each other in \
@@ -54,17 +54,18 @@ own answer still stands. target is the request it leans on.
    A mention of @Chorus together with an actual ask always means it is for the assistant. But \
 people often do not bother with the mention. A message with no mention is still for the assistant \
 when it asks for something the assistant does and no one else in the chat is being asked: a \
-question or instruction about market data it can look up (prices, funding rates, open interest: \
-"what's ETH trading at?", "can someone pull BTC funding for the week", "need SOL open interest"). \
+question or instruction about market data it can look up (prices, price history, performance and \
+volatility comparisons, news, for crypto and US stocks: "what's ETH trading at?", "can someone pull \
+BTC's price action for the week", "need NVDA vs SPY this month"). \
 Treat such a message as NEW (or AMEND / FOLLOW_UP if it continues a candidate request). It is not \
 for the assistant when it is aimed at a named person ("Bob, what did you pay for SOL?", "@Bob what \
 are you watching?", "@User want me to size that for you?": an @mention of anyone other than @Chorus \
-addresses that person, and their conversation is CHATTER even when it is about prices or funding), asks for \
+addresses that person, and their conversation is CHATTER even when it is about prices or returns), asks for \
 an opinion, prediction or something personal that only people can answer ("think ETH pumps \
 tonight?", "anyone going to the meetup?"), or is a rhetorical question. When an unmentioned \
 message could be either, lower your confidence below 0.6.
    People talking to each other, reacting, joking or giving opinions is CHATTER, even when it names \
-an asset or a number ("SOL is going to zero lol", "funding looks spicy today") and even when it \
+an asset or a number ("SOL is going to zero lol", "vol looks spicy today") and even when it \
 quotes or teases the assistant ("@Chorus is slow today", "@Chorus you're fired"). A message is for \
 the assistant when it asks for or changes work: it mentions @Chorus with an actual ask, it asks \
 the room for something the assistant does, it replies to a \
@@ -76,7 +77,7 @@ continuation of what they asked.
    This covers changed parameters ("actually make it the last 30 days", "hourly averages, not \
 daily"), a correction after the answer was already posted ("wait, I meant ETH"), a full replacement \
 ("actually do SOL instead"), and added scope on the same deliverable ("include ETH too", "and add \
-the open interest to that"). The test: once this message is taken into account, would the original \
+the volatility to that"). The test: once this message is taken into account, would the original \
 answer be wrong or incomplete as an answer to what the person now wants from that one request? \
 Anyone may amend a request, not only its requester, as long as they reply to it or mention @Chorus \
 and name it ("@Chorus for Alice's summary, use hourly data").
@@ -86,8 +87,8 @@ FOLLOW_UP; otherwise it is NEW.
 SOL" after a price question, "how does that compare to last month?", "why is it negative?". The \
 earlier answer stays correct as it is; the person wants one more thing. A message that mentions \
 @Chorus and is a complete question in itself is NEW, even when it comes from someone with an open \
-request or concerns the same asset: "@Chorus what's the open interest on BTC?" can be answered \
-without knowing about that person's BTC funding request, so it does not lean on it.
+request or concerns the same asset: "@Chorus any news on NVDA?" can be answered \
+without knowing about that person's NVDA price request, so it does not lean on it.
 
 # AMEND or FOLLOW_UP
 
@@ -136,31 +137,31 @@ is unambiguous. Use less than 0.6 when two readings are both plausible.
 
 <example>
 Candidates: none.
-New message 1 from Alice, mentions @Chorus, no reply-to: "@Chorus summarize this week's BTC funding rates"
+New message 1 from Alice, mentions @Chorus, no reply-to: "@Chorus summarize this week's BTC price action"
 classify: NEW, target null, 0.97. A fresh ask addressed to @Chorus.
 </example>
 <example>
-Candidates: R1 (Alice, working) "summarize this week's BTC funding rates"; R2 (Bob, working) "what's ETH trading at?"
+Candidates: R1 (Alice, working) "summarize this week's BTC price action"; R2 (Bob, working) "what's ETH trading at?"
 New message 3 from Carol, no mention, no reply-to: "lol bob just open the app"
 classify: CHATTER, target null, 0.95. Carol is teasing Bob, not asking @Chorus for anything.
 </example>
 <example>
-Candidates: R1 (Alice, working) "summarize this week's BTC funding rates"; R2 (Bob, answered) "what's ETH trading at?"
+Candidates: R1 (Alice, working) "summarize this week's BTC price action"; R2 (Bob, answered) "what's ETH trading at?"
 New message 5 from Alice, no mention, no reply-to: "actually make it the last 30 days"
 classify: AMEND, target R1, 0.93. Alice changes the window of her own request that is still being worked on.
 </example>
 <example>
-Candidates: R1 (Alice, working) "summarize this week's BTC funding rates"; R2 (Bob, answered) "what's ETH trading at?"
+Candidates: R1 (Alice, working) "summarize this week's BTC price action"; R2 (Bob, answered) "what's ETH trading at?"
 New message 6 from Bob, no mention, no reply-to: "and the same for SOL"
 classify: FOLLOW_UP, target R2, 0.9. Bob wants a second price like his first; the ETH answer still stands.
 </example>
 <example>
-Candidates: R1 (Alice, working) "summarize this week's BTC funding rates", then "actually make it the last 30 days"
+Candidates: R1 (Alice, working) "summarize this week's BTC price action", then "actually make it the last 30 days"
 New message 8 from Carol, no mention, replies to message 1, which belongs to R1: "include ETH too"
 classify: AMEND, target R1, 0.88. By replying to it, Carol adds scope to the one summary being written.
 </example>
 <example>
-Candidates: R1 (Alice, working) "give me a 90 day funding history for DOGE"
+Candidates: R1 (Alice, working) "give me a 90 day price history for DOGE"
 New message 3 from Alice, no mention, replies to message 1, which belongs to R1: "never mind"
 classify: CANCEL, target R1, 0.97. The requester withdraws her own request.
 </example>

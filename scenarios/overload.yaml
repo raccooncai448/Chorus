@@ -9,35 +9,35 @@ overrides:
   MAX_ACTIVE_THREADS_PER_CHAT: 4
 messages:
   - {id: o1, at: 0.0, from: Alice, text: '@agent what''s BTC trading at?', expect: {kind: NEW}}
-  - {id: o2, at: 0.1, from: Bob, text: '@agent ETH funding rates this week', expect: {kind: NEW}}
-  - {id: o3, at: 0.2, from: Carol, text: '@agent open interest on SOL?', expect: {kind: NEW}}
+  - {id: o2, at: 0.1, from: Bob, text: '@agent ETH price action this week', expect: {kind: NEW}}
+  - {id: o3, at: 0.2, from: Carol, text: '@agent SOL volatility this month?', expect: {kind: NEW}}
   - {id: o4, at: 0.3, from: Dave, text: '@agent what''s AVAX trading at?', expect: {kind: NEW}}
-  - {id: o5, at: 0.4, from: Alice, text: '@agent DOGE funding rates this week', expect: {kind: NEW}}
-  - {id: o6, at: 0.5, from: Bob, text: '@agent open interest on BTC?', expect: {kind: NEW}}
+  - {id: o5, at: 0.4, from: Alice, text: '@agent DOGE price action this week', expect: {kind: NEW}}
+  - {id: o6, at: 0.5, from: Bob, text: '@agent BTC volatility this month?', expect: {kind: NEW}}
   - {id: o7, at: 0.6, from: Carol, text: '@agent what''s ETH trading at?', expect: {kind: NEW}}
-  - {id: o8, at: 0.7, from: Dave, text: '@agent SOL funding rates this week', expect: {kind: NEW}}
-  - {id: o9, at: 0.8, from: Alice, text: '@agent open interest on AVAX?', expect: {kind: NEW}}
+  - {id: o8, at: 0.7, from: Dave, text: '@agent SOL price action this week', expect: {kind: NEW}}
+  - {id: o9, at: 0.8, from: Alice, text: '@agent AVAX volatility this month?', expect: {kind: NEW}}
   - {id: o10, at: 0.9, from: Bob, text: '@agent what''s DOGE trading at?', expect: {kind: NEW}}
-  - {id: o11, at: 1.0, from: Carol, text: '@agent BTC funding rates this week', expect: {kind: NEW}}
-  - {id: o12, at: 1.1, from: Dave, text: '@agent open interest on ETH?', expect: {kind: NEW}}
+  - {id: o11, at: 1.0, from: Carol, text: '@agent BTC price action this week', expect: {kind: NEW}}
+  - {id: o12, at: 1.1, from: Dave, text: '@agent ETH volatility this month?', expect: {kind: NEW}}
   - {id: o13, at: 1.2, from: Alice, text: '@agent what''s SOL trading at?', expect: {kind: NEW}}
-  - {id: o14, at: 1.3, from: Bob, text: '@agent AVAX funding rates this week', expect: {kind: NEW}}
-  - {id: o15, at: 1.4, from: Carol, text: '@agent open interest on DOGE?', expect: {kind: NEW}}
+  - {id: o14, at: 1.3, from: Bob, text: '@agent AVAX price action this week', expect: {kind: NEW}}
+  - {id: o15, at: 1.4, from: Carol, text: '@agent DOGE volatility this month?', expect: {kind: NEW}}
   - {id: o16, at: 1.5, from: Dave, text: '@agent what''s BTC trading at?', expect: {kind: NEW}}
-  - {id: o17, at: 1.6, from: Alice, text: '@agent ETH funding rates this week', expect: {kind: NEW}}
-  - {id: o18, at: 1.7, from: Bob, text: '@agent open interest on SOL?', expect: {kind: NEW}}
+  - {id: o17, at: 1.6, from: Alice, text: '@agent ETH price action this week', expect: {kind: NEW}}
+  - {id: o18, at: 1.7, from: Bob, text: '@agent SOL volatility this month?', expect: {kind: NEW}}
   - {id: o19, at: 1.8, from: Carol, text: '@agent what''s AVAX trading at?', expect: {kind: NEW}}
-  - {id: o20, at: 1.9, from: Dave, text: '@agent DOGE funding rates this week', expect: {kind: NEW}}
-  - {id: o21, at: 2.0, from: Alice, text: '@agent open interest on BTC?', expect: {kind: NEW}}
+  - {id: o20, at: 1.9, from: Dave, text: '@agent DOGE price action this week', expect: {kind: NEW}}
+  - {id: o21, at: 2.0, from: Alice, text: '@agent BTC volatility this month?', expect: {kind: NEW}}
   - {id: o22, at: 2.1, from: Bob, text: '@agent what''s ETH trading at?', expect: {kind: NEW}}
-  - {id: o23, at: 2.2, from: Carol, text: '@agent SOL funding rates this week', expect: {kind: NEW}}
-  - {id: o24, at: 2.3, from: Dave, text: '@agent open interest on AVAX?', expect: {kind: NEW}}
+  - {id: o23, at: 2.2, from: Carol, text: '@agent SOL price action this week', expect: {kind: NEW}}
+  - {id: o24, at: 2.3, from: Dave, text: '@agent AVAX volatility this month?', expect: {kind: NEW}}
   - {id: o25, at: 2.4, from: Alice, text: '@agent what''s DOGE trading at?', expect: {kind: NEW}}
-  - {id: o26, at: 2.5, from: Bob, text: '@agent BTC funding rates this week', expect: {kind: NEW}}
-  - {id: o27, at: 2.6, from: Carol, text: '@agent open interest on ETH?', expect: {kind: NEW}}
+  - {id: o26, at: 2.5, from: Bob, text: '@agent BTC price action this week', expect: {kind: NEW}}
+  - {id: o27, at: 2.6, from: Carol, text: '@agent ETH volatility this month?', expect: {kind: NEW}}
   - {id: o28, at: 2.7, from: Dave, text: '@agent what''s SOL trading at?', expect: {kind: NEW}}
-  - {id: o29, at: 2.8, from: Alice, text: '@agent AVAX funding rates this week', expect: {kind: NEW}}
-  - {id: o30, at: 2.9, from: Bob, text: '@agent open interest on DOGE?', expect: {kind: NEW}}
+  - {id: o29, at: 2.8, from: Alice, text: '@agent AVAX price action this week', expect: {kind: NEW}}
+  - {id: o30, at: 2.9, from: Bob, text: '@agent DOGE volatility this month?', expect: {kind: NEW}}
 mock:
   work:
     o1:

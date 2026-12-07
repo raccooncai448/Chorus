@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=True)
 
     ANTHROPIC_API_KEY: str | None = None
+    MASSIVE_API_KEY: str | None = None
     ROUTER_MODEL: str = "claude-haiku-5-5"
     AGENT_MODEL: str = "claude-sonnet-5-5"
     COWORKER_MODEL: str = "claude-haiku-5-5"
@@ -38,8 +39,8 @@ class Settings(BaseSettings):
         return type(self).model_validate({**self.model_dump(), **overrides})
 
     def public(self) -> dict[str, Any]:
-        """Everything except the key; safe to log, emit and return from the API."""
-        return self.model_dump(exclude={"ANTHROPIC_API_KEY"})
+        """Everything except the keys; safe to log, emit and return from the API."""
+        return self.model_dump(exclude={"ANTHROPIC_API_KEY", "MASSIVE_API_KEY"})
 
 
 def load_settings() -> Settings:

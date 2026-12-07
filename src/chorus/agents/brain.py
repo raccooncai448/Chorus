@@ -17,6 +17,7 @@ call, then `add_assistant(blocks)` with the response.
 """
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -60,9 +61,29 @@ class ToolResult:
 
 class ToolRunner(Protocol):
     """Injected into the engine. The harness dispatches `noop` itself and calls
-    this for every other tool name."""
+    this for every other tool name. A runner may take a fourth positional argument, `ctx`
+    (agents.tools.ToolContext: the chat's state and toolbox, the request, the Anthropic client,
+    the model permits and an emit hook); a three-argument runner is called without it."""
 
     async def __call__(self, name: str, args: dict[str, Any], settings: Any) -> ToolResult: ...
+
+
+def accepts_ctx(runner: Any) -> bool:
+    """True if `runner` can be called as runner(name, args, settings, ctx)."""
+    try:
+        params = list(inspect.signature(runner).parameters.values())
+    except (TypeError, ValueError):
+        return False
+    if any(p.kind is p.VAR_POSITIONAL for p in params):
+        return True
+    positional = [p for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+    return len(positional) >= 4
+
+
+async def call_runner(runner: Any, name: str, args: dict[str, Any], settings: Any, ctx: Any) -> ToolResult:
+    if accepts_ctx(runner):
+        return await runner(name, args, settings, ctx)  # type: ignore[no-any-return]
+    return await runner(name, args, settings)  # type: ignore[no-any-return]
 
 
 class ConversationError(AssertionError):

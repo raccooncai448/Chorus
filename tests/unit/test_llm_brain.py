@@ -456,3 +456,45 @@ async def test_non_retryable_error_propagates_at_once() -> None:
 def test_sdk_retries_are_set_on_a_real_client() -> None:
     brain = LLMBrain(anthropic.AsyncAnthropic(api_key="test-key-not-real"), MODEL)
     assert brain.client.max_retries == 4
+
+
+# ---- the tool list is built per call from the chat's toolbox ----
+
+
+async def test_a_tool_created_by_one_agent_is_offered_to_another_on_its_next_call() -> None:
+    from chorus.agents.toolbox import Toolbox
+    from chorus.agents.tools import tool_schemas
+    from chorus.live import make_brain
+
+    box = Toolbox()  # one per chat, shared by its agents
+    settings = SimpleNamespace(AGENT_MODEL=MODEL)
+    client_a = StubClient(reply(tool("a1", "list_tools")), reply(submit("a2", "R1", "Alice, done.")))
+    client_b = StubClient(reply(tool("b1", "list_tools")), reply(tool("b2", "price_stats", symbol="ETH")))
+    brain_a, brain_b = make_brain(settings, client_a, toolbox=box), make_brain(settings, client_b, toolbox=box)
+    convo_a, convo_b = new_convo(), new_convo(label="R2", line="[New request R2, message 2, from Bob] @agent ETH?")
+
+    await brain_a.next_action(convo_a)
+    await brain_b.next_action(convo_b)
+    assert client_a.requests[0]["tools"] == TOOL_SCHEMAS == client_b.requests[0]["tools"]  # a blank toolbox
+
+    code = "def run(args):\n    return 1\n"
+    box.create("price_stats", "Stats.", {"type": "object", "properties": {"symbol": {"type": "string"}}}, code, "R1")
+    convo_a.add_tool_result("a1", "ok")
+    convo_b.add_tool_result("b1", "ok")
+    await brain_a.next_action(convo_a)
+    action = await brain_b.next_action(convo_b)
+    for client in (client_a, client_b):
+        offered = client.requests[1]["tools"]
+        assert offered == tool_schemas(box) and offered[: len(TOOL_SCHEMAS)] == TOOL_SCHEMAS  # built-ins stay a stable prefix
+        assert offered[-1] == {
+            "name": "price_stats", "description": "Stats.",
+            "input_schema": {"type": "object", "properties": {"symbol": {"type": "string"}}, "required": []},
+        }
+    assert isinstance(action, ToolCalls) and action.calls[0].name == "price_stats"  # B uses A's tool
+
+
+async def test_a_fixed_tool_list_is_still_accepted() -> None:
+    fixed = [TOOL_SCHEMAS[-1]]
+    client = StubClient(reply(submit("t1", "R1", "Alice, hi.")))
+    await LLMBrain(client, MODEL, tools=fixed).next_action(new_convo())
+    assert client.requests[0]["tools"] == fixed

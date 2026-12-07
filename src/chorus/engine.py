@@ -22,6 +22,7 @@ from chorus import ingest
 from chorus.agents.brain import Brain, ToolRunner
 from chorus.agents.harness import Agent
 from chorus.agents.mock_brain import MockBrain
+from chorus.agents.toolbox import Toolbox
 from chorus.clock import Clock
 from chorus.config import Settings, load_settings
 from chorus.limits import WorkSlots
@@ -75,6 +76,7 @@ class ChatRuntime:
         self.rules_enabled = rules_enabled
         self.shadow_rules = shadow_rules
         self.tool_runner = tool_runner
+        self.toolbox = Toolbox()  # the tools this chat's agents wrote; dropped with the chat
         self.brain_factory = brain_factory
         self.router = Router(self)
         self.sequencer = Sequencer(self)
@@ -249,6 +251,8 @@ class Engine:
                     mode = row["payload"].get("mode")
             known = {k: v for k, v in config.items() if k in type(self.settings).model_fields}
             rt = self.create_chat(chat_id, overrides=known, mode=mode, announce=False, **chat_kwargs)
+            labels = {r.id: r.label for r in rt.state.requests.values()}
+            rt.toolbox.rebuild(self.store.rows(chat_id), labels)  # the toolbox is a projection of the log
             rt.supervisor.recover()
             out.append(rt)
         return out

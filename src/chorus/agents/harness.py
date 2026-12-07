@@ -17,9 +17,11 @@ from chorus.agents.brain import (
     ToolCall,
     ToolCalls,
     ToolResult,
+    call_runner,
     ended_note,
     render_turn,
 )
+from chorus.agents.tools import DELEGATE_TOOL, ToolContext
 from chorus.state import AgentInfo, Request
 from chorus.store import atomic
 
@@ -193,7 +195,11 @@ class Agent:
 
             if isinstance(action, ToolCalls):
                 self.set_phase("tool", req.id, action.calls[0].name if action.calls else None)
-                results = await asyncio.gather(*(self.run_tool(req, c) for c in action.calls))
+                subs: list[int | None] = []  # a delegate call's 1-based index among the step's delegates
+                for c in action.calls:
+                    is_delegate = c.name.strip().lower() == DELEGATE_TOOL
+                    subs.append(sum(1 for s in subs if s is not None) + 1 if is_delegate else None)
+                results = await asyncio.gather(*(self.run_tool(req, c, s) for c, s in zip(action.calls, subs)))
                 for c, res in zip(action.calls, results):
                     convo.add_tool_result(c.id, res.text, res.is_error)
             elif isinstance(action, Submit) and action.request_label != req.label:
@@ -231,7 +237,22 @@ class Agent:
                 rt.supervisor.fail(req.id, action.reason)
                 return
 
-    async def run_tool(self, req: Request, call: ToolCall) -> ToolResult:
+    def tool_context(self, req: Request, sub: int | None = None) -> ToolContext:
+        """What a tool may see: this chat's state and toolbox, the request, and what delegate needs."""
+        rt = self.rt
+
+        def emit(event_type: str, **payload: Any) -> None:
+            self.store.emit(
+                ev.make(event_type, self.actor, rt.chat_id, agent_id=self.id, request_id=req.id, **payload)
+            )
+
+        return ToolContext(
+            state=rt.state, chat_id=rt.chat_id, request_id=req.id, request_label=req.label, agent_id=self.id,
+            toolbox=rt.toolbox, client=getattr(self.brain, "client", None), model=rt.settings.AGENT_MODEL,
+            llm_permits=rt.llm_permits, emit=emit, now=rt.now, runner=rt.tool_runner, sub=sub,
+        )
+
+    async def run_tool(self, req: Request, call: ToolCall, sub: int | None = None) -> ToolResult:
         """Dispatch `noop` here; everything else goes to the injected tool runner."""
         rt = self.rt
         self.store.emit(
@@ -248,7 +269,7 @@ class Agent:
             res = ToolResult(f"Unknown tool: {call.name}", True)
         else:
             try:
-                res = await rt.tool_runner(call.name, call.args, rt.settings)
+                res = await call_runner(rt.tool_runner, call.name, call.args, rt.settings, self.tool_context(req, sub))
             except Exception as e:  # noqa: BLE001 - a tool failure is a result the model can relay, not a crash
                 res = ToolResult(f"Tool error: {e!r}", True)
         self.store.emit(

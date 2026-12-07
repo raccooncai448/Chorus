@@ -2,10 +2,10 @@
 // system view, plus what only this view needs (read marks, toasts, co-workers).
 import { create } from 'zustand';
 import { api, ApiError, ChatSocket, type ChatMode, type Config, type CoworkerLevel } from '../api';
-import { initialState, reduce, type UIState } from '../state/reducer';
+import { chatThreads, initialState, reduce, type UIState } from '../state/reducer';
 import { PERSONAS } from '../state/store';
 import type { ChorusEvent } from '../state/types.gen';
-import { ME } from './logic';
+import { emptyToolbox, foldToolbox, foldWork, ME, type Toolbox, type Work } from './logic';
 
 export const LEVELS: { id: CoworkerLevel; name: string; help: string }[] = [
   { id: 'off', name: 'Off', help: 'Just you and Chorus.' },
@@ -16,6 +16,18 @@ const isLevel = (v: unknown): v is CoworkerLevel => LEVELS.some((l) => l.id === 
 
 const CHAT_KEY = 'chorus.user.chat';
 const LEVEL_KEY = 'chorus.user.coworkers';
+const ACTIVITY_KEY = 'chorus.user.activity';
+/** From this window width up, the thread pane and the Activity panel fit side by side. */
+export const BOTH_PANELS_PX = 1360;
+const roomForBoth = () => typeof window !== 'undefined' && window.innerWidth >= BOTH_PANELS_PX;
+/** Dev aid: `/chat?chat=<id>` attaches the user view to an existing chat (e.g. a scenario run). */
+const chatParam = () => {
+  try {
+    return new URLSearchParams(location.search).get('chat');
+  } catch {
+    return null;
+  }
+};
 const readKey = (chatId: string) => `chorus.user.read.${chatId}`;
 /** Safety net: a typing line whose off frame got lost ends by itself after this long. */
 export const TYPING_MS = 60_000;
@@ -64,6 +76,14 @@ export interface UserStore {
   read: Record<number, true>;
   /** The root message of the thread shown in the thread pane, or null when the pane is closed. */
   thread: number | null;
+  /** Per-request tool calls in flight and wall-clock marks, for the Activity panel. */
+  work: Work;
+  /** The tools this chat's workers wrote, folded from the same events (a new chat starts empty). */
+  toolbox: Toolbox;
+  /** The Activity panel is open (kept in sessionStorage). */
+  activityOpen: boolean;
+  /** Which of the two right-hand panels was opened last; Escape closes that one first. */
+  lastPanel: 'thread' | 'activity' | null;
   coworkersAvailable: boolean;
   level: CoworkerLevel;
   names: string[];
@@ -87,6 +107,13 @@ export interface UserStore {
   reset: () => Promise<void>;
   openThread: (root: number) => void;
   closeThread: () => void;
+  toggleActivity: (open?: boolean) => void;
+  /** Escape: close the right-hand panel opened last. Returns whether one was open. */
+  closeTopPanel: () => boolean;
+  /** The window got narrower: keep only the panel opened last. */
+  fitPanels: () => void;
+  /** Open a request's thread and scroll the channel to the message that started it. */
+  openRequest: (requestId: string) => void;
   markRead: (seqs: number[]) => void;
   pushToast: (t: Omit<Toast, 'id'>) => void;
   dismissToast: (id: number) => void;
@@ -110,6 +137,8 @@ const emptyChat = () => ({
   ts: {} as Record<number, number>,
   read: {} as Record<number, true>,
   thread: null as number | null,
+  work: {} as Work,
+  toolbox: emptyToolbox(),
   typing: {} as Record<string, number>,
   toasts: [] as Toast[],
   jump: null as UserStore['jump'],
@@ -135,6 +164,12 @@ export const useUser = create<UserStore>((set, get) => {
     set({ typing });
     const next = Math.min(...Object.values(typing));
     if (Number.isFinite(next)) typingTimer = setTimeout(pruneTyping, Math.max(50, next - now));
+  }
+
+  function setActivity(open: boolean) {
+    if (get().activityOpen === open) return;
+    set({ activityOpen: open });
+    session.set(ACTIVITY_KEY, open ? '1' : null);
   }
 
   function connect(chatId: string) {
@@ -227,7 +262,7 @@ export const useUser = create<UserStore>((set, get) => {
       coworkersAvailable: available,
       level: available ? (isLevel(saved) ? saved : 'low') : 'off',
     });
-    const chatId = session.get(CHAT_KEY);
+    const chatId = chatParam() ?? session.get(CHAT_KEY);
     if (!chatId) {
       await fresh();
       return;
@@ -256,6 +291,8 @@ export const useUser = create<UserStore>((set, get) => {
     coworkersAvailable: false,
     level: 'off',
     names: [...PERSONAS],
+    activityOpen: session.get(ACTIVITY_KEY) === '1',
+    lastPanel: null,
     resetting: false,
     error: null,
     prefill: null,
@@ -270,9 +307,13 @@ export const useUser = create<UserStore>((set, get) => {
       let state = s.state;
       let ts = s.ts;
       let typing = s.typing;
+      let work = s.work;
+      let toolbox = s.toolbox;
       for (const ev of batch) {
         if (ev.chat_id !== s.chatId || ev.eid <= state.lastEid) continue;
         state = reduce(state, ev);
+        work = foldWork(work, ev);
+        toolbox = foldToolbox(toolbox, ev);
         if (ev.type === 'message_logged' || ev.type === 'reply_posted') {
           const m = ev.payload.message;
           const at = Date.parse(ev.ts);
@@ -283,7 +324,7 @@ export const useUser = create<UserStore>((set, get) => {
           }
         }
       }
-      if (state !== s.state) set({ state, ts, typing });
+      if (state !== s.state) set({ state, ts, typing, work, toolbox });
     },
 
     frame(frame) {
@@ -357,10 +398,39 @@ export const useUser = create<UserStore>((set, get) => {
     },
 
     openThread(root) {
-      set({ thread: root });
+      set({ thread: root, lastPanel: 'thread' });
+      if (!roomForBoth()) setActivity(false);
     },
     closeThread() {
       set({ thread: null });
+    },
+    toggleActivity(open) {
+      const next = open ?? !get().activityOpen;
+      setActivity(next);
+      if (next) set({ lastPanel: 'activity', ...(roomForBoth() ? {} : { thread: null }) });
+    },
+    closeTopPanel() {
+      const s = get();
+      const thread = s.thread !== null;
+      if (!thread && !s.activityOpen) return false;
+      if (thread && (!s.activityOpen || s.lastPanel !== 'activity')) set({ thread: null });
+      else setActivity(false);
+      return true;
+    },
+    fitPanels() {
+      const s = get();
+      if (roomForBoth() || s.thread === null || !s.activityOpen) return;
+      if (s.lastPanel === 'activity') set({ thread: null });
+      else setActivity(false);
+    },
+    openRequest(requestId) {
+      const s = get();
+      const r = s.state.requests[requestId];
+      if (!r || !s.state.messages[r.origin_seq]) return;
+      const root = chatThreads(s.state).rootOf[r.origin_seq] ?? r.origin_seq;
+      // With room for both the panel stays; otherwise the thread takes its place.
+      get().openThread(root);
+      set({ jump: { seq: root, host: null, n: (get().jump?.n ?? 0) + 1 } });
     },
 
     markRead(seqs) {
@@ -382,7 +452,8 @@ export const useUser = create<UserStore>((set, get) => {
 
     jumpTo(seq, host) {
       // A thread reply is shown in the thread pane; a top-level message in the channel.
-      set({ thread: host ?? get().thread, jump: { seq, host, n: (get().jump?.n ?? 0) + 1 }, toasts: get().toasts.filter((t) => t.seq !== seq) });
+      if (host !== null) get().openThread(host);
+      set({ jump: { seq, host, n: (get().jump?.n ?? 0) + 1 }, toasts: get().toasts.filter((t) => t.seq !== seq) });
     },
 
     suggest(text) {
@@ -401,5 +472,5 @@ export function resetUserStore(chatId: string | null = null) {
   booting = null;
   if (typingTimer) clearTimeout(typingTimer);
   typingTimer = null;
-  useUser.setState({ ...emptyChat(), chatId, config: null, serverDown: false, conn: 'idle', error: null, resetting: false });
+  useUser.setState({ ...emptyChat(), chatId, activityOpen: session.get(ACTIVITY_KEY) === '1', lastPanel: null, config: null, serverDown: false, conn: 'idle', error: null, resetting: false });
 }

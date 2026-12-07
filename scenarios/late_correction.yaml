@@ -2,7 +2,7 @@ name: late_correction
 description: An amendment five seconds after the reply. The same agent posts a correction that replaces its answer.
 people: [Alice]
 messages:
-  - {id: m1, at: 0.0, from: Alice, text: '@agent daily ETH funding rates this week', expect: {kind: NEW}}
+  - {id: m1, at: 0.0, from: Alice, text: '@agent daily ETH closes this week', expect: {kind: NEW}}
   - {id: m2, at: 8.0, from: Alice, text: 'actually make that hourly', expect: {kind: AMEND, target: m1}}
 mock:
   work:

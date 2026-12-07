@@ -20,6 +20,9 @@ class ConfigOut(BaseModel):
     agent_model: str
     coworkers_available: bool
     coworker_model: str
+    market_data: Literal["massive", "none"] = "none"  # where agent-written tools get data
+    market_data_detail: str = ""
+    sandbox: Literal["seatbelt", "subprocess"] = "subprocess"  # how agent-written tools are confined
     defaults: dict[str, Any]
 
 

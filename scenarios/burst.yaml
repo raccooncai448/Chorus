@@ -2,14 +2,14 @@ name: burst
 description: Eight independent requests from four people within two seconds. Concurrent work, replies in completion order.
 people: [Alice, Bob, Carol, Dave]
 messages:
-  - {id: b1, at: 0.0, from: Alice, text: '@agent summarize BTC funding rates for the last 30 days', expect: {kind: NEW}}
+  - {id: b1, at: 0.0, from: Alice, text: '@agent summarize BTC price action for the last 30 days', expect: {kind: NEW}}
   - {id: b2, at: 0.25, from: Bob, text: '@agent what''s ETH trading at?', expect: {kind: NEW}}
-  - {id: b3, at: 0.5, from: Carol, text: '@agent SOL funding rates this week', expect: {kind: NEW}}
+  - {id: b3, at: 0.5, from: Carol, text: '@agent SOL price action this week', expect: {kind: NEW}}
   - {id: b4, at: 0.75, from: Dave, text: '@agent DOGE price?', expect: {kind: NEW}}
-  - {id: b5, at: 1.0, from: Alice, text: '@agent what''s the open interest on BTC?', expect: {kind: NEW}}
-  - {id: b6, at: 1.25, from: Bob, text: '@agent hourly ETH funding for the last 14 days', expect: {kind: NEW}}
+  - {id: b5, at: 1.0, from: Alice, text: '@agent how volatile has BTC been this month?', expect: {kind: NEW}}
+  - {id: b6, at: 1.25, from: Bob, text: '@agent hourly ETH prices for the last 14 days', expect: {kind: NEW}}
   - {id: b7, at: 1.5, from: Carol, text: '@agent AVAX price?', expect: {kind: NEW}}
-  - {id: b8, at: 1.75, from: Dave, text: '@agent open interest on SOL and its 24h change', expect: {kind: NEW}}
+  - {id: b8, at: 1.75, from: Dave, text: '@agent SOL price and its 24h change', expect: {kind: NEW}}
 mock:
   work:
     b1: {steps: [3.0, 3.0]}
