@@ -102,7 +102,11 @@ FOLLOW_UP. Wording that edits the request ("actually", "instead", "make it", "no
 "and X" or "also X" that only names another asset, with no word that edits the request, continues \
 a series of parallel asks, so it is FOLLOW_UP; that holds even when the request it follows is \
 still being worked on. If you \
-cannot tell which is meant, choose FOLLOW_UP and lower your confidence below 0.6: a wrong \
+cannot tell which is meant, choose FOLLOW_UP: when the only doubt is AMEND or FOLLOW_UP on the \
+same request, FOLLOW_UP is the safe label, so give it your normal confidence that the message \
+continues that request. A request that was already answered a while ago, extended by someone who \
+is not its requester ("can you add SOL to that analysis you did for Alice"), is FOLLOW_UP. \
+If instead you cannot tell which request is meant at all, lower your confidence below 0.6: a wrong \
 FOLLOW_UP costs one extra reply, while a wrong AMEND silently changes someone's answer.
 
 # CANCEL
@@ -114,6 +118,10 @@ have several, it withdraws the one they asked for most recently, unless the mess
 If someone else says it, or the sender has nothing in progress, it is not a \
 CANCEL: treat it as CHATTER. "Never mind" aimed at another person rather than at a request is \
 CHATTER too.
+CANCEL means the person wants nothing more from that request. A message that stops the current \
+work but still asks for something ("stop it, and tell us how far you got", "stop the backtest \
+and just give me what you have so far", "kill that and do ETH instead") is AMEND: the request \
+lives on with a different answer.
 
 # Picking the target
 

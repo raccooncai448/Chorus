@@ -2,6 +2,14 @@
 import { ASSISTANT_NAME } from '../components/Mentions';
 import { personaColour } from '../components/ui';
 
+/** "Alice" -> "A"; a numbered sender keeps its number so "Trader 1" and "Trader 10" differ: "T1", "T10". */
+export function initials(name: string): string {
+  const n = name.trim();
+  const first = (Array.from(n)[0] ?? '?').toUpperCase();
+  const num = /(\d{1,2})$/.exec(n);
+  return num && num.index > 0 ? first + num[1] : first;
+}
+
 export function Avatar({ name, isAgent, size = 36 }: { name: string; isAgent: boolean; size?: number }) {
   const style = { width: size, height: size, borderRadius: Math.round(size * 0.24) };
   if (isAgent) {
@@ -13,13 +21,14 @@ export function Avatar({ name, isAgent, size = 36 }: { name: string; isAgent: bo
       </span>
     );
   }
+  const label = initials(name);
   return (
     <span
       className="flex shrink-0 select-none items-center justify-center font-semibold text-white"
-      style={{ ...style, background: personaColour(name), fontSize: Math.round(size * 0.44) }}
+      style={{ ...style, background: personaColour(name), fontSize: Math.round(size * (label.length > 2 ? 0.32 : label.length > 1 ? 0.38 : 0.44)), letterSpacing: label.length > 1 ? '-0.02em' : undefined }}
       aria-hidden
     >
-      {name.slice(0, 1).toUpperCase()}
+      {label}
     </span>
   );
 }

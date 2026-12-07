@@ -108,12 +108,14 @@ def default_decision(
     t = resolve_reply_to(state, msg.reply_to)
     if t is not None and t.status == "active":
         return follow_up(t)
-    if msg.mentions_agent:
-        return Decision(Kind.NEW, None, conf, reason, "default", True, "treated as a new request")
+    # The classifier named a request it would change or extend but was not sure how: adding a
+    # follow-up to that request is the reading that alters nothing.
     if proposed is not None and proposed.target is not None:
         p = _find(cands, proposed.target)
         if p is not None and p.status == "active":
             return follow_up(p)
+    if msg.mentions_agent:
+        return Decision(Kind.NEW, None, conf, reason, "default", True, "treated as a new request")
     mine = senders_active_unsettled(state, msg.sender)
     if len(mine) == 1:
         return follow_up(mine[0])

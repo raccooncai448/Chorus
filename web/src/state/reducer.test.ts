@@ -1,9 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import fixtureJson from '../fixtures/worked_example.fixture.json';
 import type { TraceFile } from '../api';
-import { chatThreads, inFlight, initialState, messageRequests, reduce, threadOrder } from './reducer';
-import { advance, duration, fold, indexAtTime, ticks, timeAtIndex } from './replay';
-import { useStore } from './store';
+import { chatThreads, inFlight, initialState, messageRequests, reduce, threadOrder, type UIState } from './reducer';
 import type { ChorusEvent } from './types.gen';
 
 const fixture = fixtureJson as unknown as TraceFile;
@@ -11,6 +9,14 @@ const events = fixture.events;
 const R1 = 'fx:1';
 const R2 = 'fx:2';
 const R3 = 'fx:6';
+
+/** The fold of events[0..n), optionally continuing from an earlier fold. */
+function fold(events: readonly ChorusEvent[], n = events.length, from?: { state: UIState; index: number }): UIState {
+  const end = Math.max(0, Math.min(n, events.length));
+  let state = from && from.index <= end ? from.state : initialState();
+  for (let i = from && from.index <= end ? from.index : 0; i < end; i++) state = reduce(state, events[i]);
+  return state;
+}
 
 describe('reducer over the worked example', () => {
   it('folds to the expected final state', () => {
@@ -186,17 +192,6 @@ describe('chatThreads (Slack-style grouping)', () => {
     }
   });
 
-  it('folding to N-1 directly equals folding to N then stepping back, for every N', () => {
-    useStore.getState().loadTraceData(fixture);
-    for (let n = 1; n <= events.length; n++) {
-      useStore.getState().seekIndex(n);
-      expect(useStore.getState().replay.state).toEqual(fold(events, n));
-      useStore.getState().step(-1);
-      expect(useStore.getState().replay.index).toBe(n - 1);
-      expect(useStore.getState().replay.state).toEqual(fold(events, n - 1));
-    }
-  });
-
   it('incremental folding equals folding from scratch', () => {
     let st = fold(events, 0);
     for (let n = 1; n <= events.length; n++) {
@@ -234,80 +229,5 @@ describe('chatThreads (Slack-style grouping)', () => {
     expect(st.tracks[R2].marks.map((m) => m.kind)).toEqual(['end']);
     expect(st.requests[R2].phase).toBe('failed');
     expect(st.messages[3].reply_kind).toBe('failure');
-  });
-});
-
-describe('replay helpers', () => {
-  it('maps time to index and back', () => {
-    expect(duration(events)).toBeCloseTo(29.9, 6);
-    expect(indexAtTime(events, 0)).toBe(0); // the start is the empty chat, even though m1 lands at t=0
-    expect(indexAtTime(events, 29.9)).toBe(events.length);
-    expect(indexAtTime(events, 100)).toBe(events.length);
-    const i = indexAtTime(events, 14.15);
-    expect(events[i - 1].type).toBe('answer_submitted');
-    expect(timeAtIndex(events, i)).toBeCloseTo(14.1, 6);
-    expect(timeAtIndex(events, 0)).toBe(0);
-  });
-
-  it('puts a tick at each reply and a red one at the stale verdict', () => {
-    const tk = ticks(events);
-    expect(tk.filter((t) => t.kind === 'reply').map((t) => t.pos)).toEqual([3, 7, 19.1, 29.9]);
-    expect(tk.filter((t) => t.kind === 'stale').map((t) => t.pos)).toEqual([14.2]);
-  });
-
-  it('advance stops on the stale verdict only when asked to', () => {
-    const a = advance(events, 0, 20, true);
-    expect(a.paused).toBe(true);
-    expect(a.pos).toBeCloseTo(14.2, 6);
-    expect(events[a.index - 1]).toMatchObject({ type: 'gate_verdict', payload: { verdict: 'stale' } });
-    // resuming from there does not stop again
-    expect(advance(events, a.index, 20, true)).toMatchObject({ paused: false, pos: 20 });
-    expect(advance(events, 0, 20, false)).toMatchObject({ paused: false, index: indexAtTime(events, 20) });
-  });
-});
-
-describe('replay playback in the store', () => {
-  beforeEach(() => useStore.getState().loadTraceData(fixture));
-
-  it('opens a trace at the empty start', () => {
-    const s = useStore.getState();
-    expect(s.tab).toBe('replay');
-    expect(s.replay.index).toBe(0);
-    expect(s.replay.state.seqs).toEqual([]);
-  });
-
-  it('auto-pauses on the stale verdict and resumes past it', () => {
-    const s = useStore.getState();
-    useStore.setState({ replay: { ...s.replay, playing: true, speed: 8 } });
-    for (let i = 0; i < 400 && useStore.getState().replay.playing; i++) useStore.getState().tick(0.05);
-    let r = useStore.getState().replay;
-    expect(r.playing).toBe(false);
-    expect(r.pos).toBeCloseTo(14.2, 6);
-    expect(r.state.stale).toHaveLength(1);
-    expect(useStore.getState().focus).toMatchObject({ tone: 'bad', pinned: true, caption: 'Refused a stale answer to R1: stamp 5, version 8' });
-
-    useStore.setState({ replay: { ...r, playing: true } });
-    for (let i = 0; i < 400 && useStore.getState().replay.playing; i++) useStore.getState().tick(0.05);
-    r = useStore.getState().replay;
-    expect(r.index).toBe(events.length);
-    expect(r.playing).toBe(false);
-    expect(r.state.run?.finished).toBe(true);
-  });
-
-  it('plays straight through with the toggle off', () => {
-    useStore.getState().setPauseOnStale(false);
-    useStore.setState({ replay: { ...useStore.getState().replay, playing: true, speed: 8 } });
-    let n = 0;
-    for (; n < 400 && useStore.getState().replay.playing; n++) useStore.getState().tick(0.05);
-    expect(useStore.getState().replay.index).toBe(events.length);
-    useStore.getState().setPauseOnStale(true);
-  });
-
-  it('scrubs to the start and the end', () => {
-    useStore.getState().seekPos(29.9);
-    expect(useStore.getState().replay.state.seqs).toHaveLength(11);
-    useStore.getState().seekPos(0);
-    expect(useStore.getState().replay.state.seqs).toHaveLength(0);
-    expect(useStore.getState().replay.state.count).toBe(0);
   });
 });

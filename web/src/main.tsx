@@ -1,19 +1,17 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
 import UserApp from './user/UserApp';
+import { useUser } from './user/store';
 import './index.css';
 
-/** One SPA, two views: `/chat` is the user view, everything else the system view. */
-export const isUserView = (pathname: string) => /^\/chat(\/|$)/.test(pathname);
-
+// One view, at every path (`/`, and `/chat` for old links).
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    {isUserView(location.pathname) ? <UserApp /> : <App />}
+    <UserApp />
   </React.StrictMode>,
 );
 
 if (import.meta.env.DEV) {
-  // Handy in the console and for the screenshot script: window.__store.getState()
-  void import('./state/store').then((m) => ((window as unknown as { __store: unknown }).__store = m.useStore));
+  // Handy in the console: window.__store.getState()
+  (window as unknown as { __store: unknown }).__store = useUser;
 }

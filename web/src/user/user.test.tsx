@@ -278,9 +278,7 @@ describe('user view', () => {
     expect(screen.getAllByTestId('user-member').map((m) => m.getAttribute('data-name'))).toEqual(['User', 'Chorus', 'Alice', 'Bob', 'Carol', 'Dave']);
     expect(screen.getByTestId('user-member-count').textContent).toContain('6 members');
     // The internals are one click away in the Activity panel, not a navigation.
-    expect(screen.queryByTestId('system-view-link')).toBeNull();
     expect(screen.getByTestId('activity-button').getAttribute('aria-pressed')).toBe('false');
-    for (const id of ['system-column', 'timeline', 'drawer', 'transport', 'chat-panel']) expect(screen.queryByTestId(id)).toBeNull();
   });
 
   it("keeps Chorus's reply out of the channel, behind a reply bar with an unread cue, and highlights a mention of @User", async () => {

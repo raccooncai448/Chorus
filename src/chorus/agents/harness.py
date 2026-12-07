@@ -200,19 +200,21 @@ class Agent:
                 for c in action.calls:
                     is_delegate = c.name.strip().lower() == DELEGATE_TOOL
                     subs.append(sum(1 for s in subs if s is not None) + 1 if is_delegate else None)
+                t_tools = rt.now()
                 results = await self.run_tools_preemptible(req, action.calls, subs)
                 if results is None:
+                    ran = f"Stopped after running for {rt.now() - t_tools:.1f} s"
                     # Preempted: the request was amended or ended (or an earlier one in the thread
                     # changed) while the tools ran. They were stopped; act on the change now.
                     self.note_ended_requests()
                     r = board.get(req.id)
                     if r.status != "active":
-                        convo.close_open_tools("Stopped: this request ended.")
+                        convo.close_open_tools(f"{ran}: this request ended.")
                         return
                     if self.earlier_unsettled(req):
-                        convo.close_open_tools("Stopped: an earlier request changed. Handle it first.")
+                        convo.close_open_tools(f"{ran}: an earlier request changed. Handle it first.")
                         return
-                    convo.close_open_tools("Stopped before finishing: the request changed. Read the update and redo what is needed.")
+                    convo.close_open_tools(f"{ran}, before finishing: the request changed. Read the update and act on it.")
                     self.fold(req)
                     steps_since_fold = 0
                     continue

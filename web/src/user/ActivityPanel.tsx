@@ -249,11 +249,6 @@ export default function ActivityPanel() {
           </ul>
         )}
       </div>
-      <footer className="flex h-9 shrink-0 items-center border-t border-ink-100 px-4">
-        <a href="/" target="_blank" rel="noreferrer" data-testid="system-view-link" className="text-[12px] text-ink-400 hover:text-ink-700 hover:underline">
-          Full system view ↗
-        </a>
-      </footer>
     </aside>
   );
 }

@@ -17,11 +17,11 @@ def traces_dir(tmp_path):
 
 
 @pytest.fixture
-def client(tmp_path, traces_dir) -> Iterator[TestClient]:
+def client(tmp_path) -> Iterator[TestClient]:
     """The real app on an in-memory database: defaults only, no key, no model probe."""
     app = create_app(
         sim_settings(), db_path=":memory:", probe_live=False, static_dir=tmp_path / "no-static",
-        traces_dir=traces_dir, ping_s=0.2,
+        ping_s=0.2,
     )
     with TestClient(app) as c:
         yield c

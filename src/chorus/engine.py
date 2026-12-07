@@ -68,6 +68,8 @@ class ChatRuntime:
         self.state: ChatState = engine.store.state(chat_id)
         self.board = Board(self.state)
         self.llm_permits: asyncio.Semaphore = engine.llm_permits
+        if settings.MAX_CONCURRENT_LLM != engine.settings.MAX_CONCURRENT_LLM:
+            self.llm_permits = asyncio.Semaphore(settings.MAX_CONCURRENT_LLM)  # this chat's own override
         self.router_queue: asyncio.Queue[int] = asyncio.Queue()
         self.caught_up = asyncio.Event()
         self.slots = WorkSlots(settings.MAX_ACTIVE_THREADS_PER_CHAT)

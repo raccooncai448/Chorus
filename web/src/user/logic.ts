@@ -128,6 +128,29 @@ export function participants(st: UIState, replies: number[], max = 3): { name: s
   return out;
 }
 
+/** People who posted in the chat and are not in `known` (the senders of a scripted trace), in order of appearance. */
+export function otherSenders(st: Pick<UIState, 'seqs' | 'messages'>, known: readonly string[]): string[] {
+  const seen = new Set(known);
+  const out: string[] = [];
+  for (const seq of st.seqs) {
+    const m = st.messages[seq];
+    if (m.is_agent || seen.has(m.sender)) continue;
+    seen.add(m.sender);
+    out.push(m.sender);
+  }
+  return out;
+}
+
+/** The trace banner's status line. `waiting`: requests are still in flight. */
+export function traceStatus(demo: { status: string; step: number; steps: number } | null, waiting: boolean, runFinished = false): string {
+  if (!demo) return waiting ? 'Playing · waiting for Chorus' : runFinished ? 'Finished' : 'Playing';
+  const n = demo.steps;
+  const all = `All ${n} ${n === 1 ? 'message' : 'messages'} sent`;
+  if (demo.status !== 'finished' && demo.step < n) return `Playing · ${demo.step} of ${n} ${n === 1 ? 'message' : 'messages'} sent`;
+  if (waiting || demo.status !== 'finished') return `${all} · waiting for Chorus`;
+  return 'Finished';
+}
+
 export const replyCount = (n: number) => (n === 1 ? '1 reply' : `${n} replies`);
 
 /**

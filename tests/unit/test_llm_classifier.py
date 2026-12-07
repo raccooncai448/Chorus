@@ -230,5 +230,5 @@ def test_system_prompt_covers_the_spec() -> None:
     for kind in Kind:
         assert kind.value in SYSTEM_PROMPT
     assert SYSTEM_PROMPT.count("<example>") == 7
-    assert "choose FOLLOW_UP and lower your confidence" in " ".join(SYSTEM_PROMPT.split())
+    assert "FOLLOW_UP is the safe label" in " ".join(SYSTEM_PROMPT.split())
     assert CLASSIFY_TOOL["input_schema"]["required"] == ["kind", "target", "confidence", "reason"]

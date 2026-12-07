@@ -1,9 +1,11 @@
 // Slack-style mentions: the one tokenizer for `@Chorus` (alias `@agent`) / `@<Persona>` and the chip that renders them.
 import { Fragment } from 'react';
-import { PERSONAS } from '../state/store';
 import { personaColour } from './ui';
 
-/** The person using the user view (`/chat`). */
+/** The simulated co-workers. */
+export const PERSONAS = ['Alice', 'Bob', 'Carol', 'Dave'] as const;
+
+/** The person using the chat. */
 export const USER_NAME = 'User';
 
 /** What people call the assistant. On the wire its sender is still `agent`. */

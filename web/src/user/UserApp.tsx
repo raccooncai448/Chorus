@@ -1,11 +1,11 @@
-// The user view (`/chat`): a Slack-style chat with Chorus (the assistant) and, optionally,
+// The chat view: a Slack-style chat with Chorus (the assistant) and, optionally,
 // simulated co-workers. It shows the conversation only, none of the internals.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { inFlight } from '../state/reducer';
 import ActivityPanel, { ActivityIcon } from './ActivityPanel';
 import { AppBadge, Avatar } from './bits';
 import { ASSISTANT_NAME } from '../components/Mentions';
-import { ME, typingLine, typists } from './logic';
+import { ME, otherSenders, traceStatus, typingLine, typists } from './logic';
 import MessageList from './MessageList';
 import { LEVELS, TOAST_MS, useUser, type Toast } from './store';
 import ThreadPane from './ThreadPane';
@@ -29,9 +29,19 @@ function Member({ name, isAgent, you }: { name: string; isAgent?: boolean; you?:
   );
 }
 
-function Sidebar() {
-  const coworkersOn = useUser((s) => s.coworkersAvailable && s.level !== 'off');
+/** Everyone in the channel besides User and Chorus: the co-workers when on, plus anyone else who has posted (a trace's senders). */
+function usePeople(): string[] {
+  const coworkersOn = useUser((s) => s.coworkersAvailable && s.level !== 'off' && s.trace === null);
   const names = useUser((s) => s.names);
+  const st = useUser((s) => s.state);
+  return useMemo(() => {
+    const base = coworkersOn ? names : [];
+    return [...base, ...otherSenders(st, [ME, ...base])];
+  }, [coworkersOn, names, st.seqs, st.messages]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+function Sidebar() {
+  const people = usePeople();
   const conn = useUser((s) => s.conn);
   return (
     <aside className="flex w-[240px] shrink-0 flex-col bg-[#1d1c2b]" data-testid="user-sidebar">
@@ -55,7 +65,7 @@ function Sidebar() {
         <ul className="space-y-px" data-testid="user-members">
           <Member name={ME} you />
           <Member name={ASSISTANT_NAME} isAgent />
-          {coworkersOn && names.map((n) => <Member key={n} name={n} />)}
+          {people.map((n) => <Member key={n} name={n} />)}
         </ul>
       </nav>
       <div className="flex h-[52px] shrink-0 items-center gap-2.5 border-t border-white/10 px-4">
@@ -90,26 +100,114 @@ function useDismiss(open: boolean, close: () => void) {
   return ref;
 }
 
-const headerBtn = 'flex h-8 items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-2.5 text-[13px] font-medium text-ink-700 hover:border-ink-300 hover:bg-ink-50';
+const headerBtn =
+  'flex h-8 items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-2.5 text-[13px] font-medium text-ink-700 hover:border-ink-300 hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-ink-200 disabled:hover:bg-white';
+
+function Chevron() {
+  return (
+    <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden className="text-ink-400">
+      <path d="M1.5 3.5 L5 7 L8.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function PlayIcon({ size = 11 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 12 12" fill="currentColor" aria-hidden>
+      <path d="M3 1.700a.6.6 0 0 1 .9-.5l6.600 4.300a.6.6 0 0 1 0 1L3.900 10.800a.6.6 0 0 1-.9-.5V1.700Z" />
+    </svg>
+  );
+}
+
+/** "Play trace": start one of the server's scripted traces in a new, locked chat. */
+function PlayTrace({ cramped }: { cramped: boolean }) {
+  const demos = useUser((s) => s.demos);
+  const liveOff = useUser((s) => s.config !== null && !s.config.live_available);
+  const starting = useUser((s) => s.starting);
+  const current = useUser((s) => s.trace);
+  const playDemo = useUser((s) => s.playDemo);
+  const [open, setOpen] = useState(false);
+  const ref = useDismiss(open, () => setOpen(false));
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        data-testid="trace-button"
+        title={liveOff ? 'Traces need live mode, which is not available on this server' : 'Play a scripted trace'}
+        aria-haspopup="true"
+        aria-expanded={open}
+        disabled={liveOff || starting !== null}
+        onClick={() => setOpen(!open)}
+        className={headerBtn}
+      >
+        <span className="text-ink-500">
+          <PlayIcon />
+        </span>
+        {starting !== null ? 'Starting…' : cramped ? 'Trace' : 'Play trace'}
+        <Chevron />
+      </button>
+      {open && (
+        <div data-testid="trace-popover" role="menu" aria-label="Play trace" className="absolute right-0 top-full z-40 mt-2 w-[360px] rounded-xl border border-ink-200 bg-white p-1.5 shadow-xl">
+          <div className="px-2.5 pb-1.5 pt-1.5">
+            <div className="text-[14px] font-bold text-ink-900">Play trace</div>
+            <div className="text-[13px] leading-5 text-ink-500">A scripted conversation, posted into a new chat. Input is locked while it plays.</div>
+          </div>
+          {demos.length === 0 && (
+            <div className="px-2.5 pb-2 text-[13px] leading-5 text-ink-400" data-testid="trace-none">
+              No traces available.
+            </div>
+          )}
+          {demos.map((d) => (
+            <button
+              key={d.name}
+              type="button"
+              role="menuitem"
+              data-testid="trace-option"
+              data-name={d.name}
+              onClick={() => {
+                setOpen(false);
+                void playDemo(d.name);
+              }}
+              className={`block w-full rounded-lg px-2.5 py-2 text-left ${d.name === current ? 'bg-accent-50' : 'hover:bg-ink-50'}`}
+            >
+              <span className="block truncate font-mono text-[12.5px] font-medium leading-5 text-ink-900">{d.name}</span>
+              <span className="block text-[13px] leading-[18px] text-ink-500">{d.description}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function Coworkers({ cramped }: { cramped: boolean }) {
   const level = useUser((s) => s.level);
   const setLevel = useUser((s) => s.setLevel);
-  const [open, setOpen] = useState(false);
+  // A trace chat has no co-workers and its cast is fixed.
+  const locked = useUser((s) => s.trace !== null);
+  const [wantOpen, setOpen] = useState(false);
+  const open = wantOpen && !locked;
   const ref = useDismiss(open, () => setOpen(false));
-  const current = LEVELS.find((l) => l.id === level) ?? LEVELS[0];
+  const current = locked ? LEVELS[0] : (LEVELS.find((l) => l.id === level) ?? LEVELS[0]);
   return (
     <div className="relative" ref={ref}>
-      <button type="button" data-testid="coworkers-button" title="Co-workers" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)} className={headerBtn}>
+      <button
+        type="button"
+        data-testid="coworkers-button"
+        title={locked ? 'Co-workers are off while a trace plays' : 'Co-workers'}
+        aria-haspopup="true"
+        aria-expanded={open}
+        disabled={locked}
+        onClick={() => setOpen(!open)}
+        className={headerBtn}
+      >
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden className="text-ink-500">
           <circle cx="6" cy="5.5" r="2.3" />
           <path d="M1.800 13c.3-2.300 2-3.700 4.200-3.700s3.900 1.400 4.200 3.700M10.700 3.400a2.300 2.300 0 0 1 0 4.300M12.300 9.700c1.100.5 1.800 1.600 2 3.300" />
         </svg>
         {!cramped && 'Co-workers'}
         <span className={cramped ? '' : 'text-ink-400'}>{current.name}</span>
-        <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden className="text-ink-400">
-          <path d="M1.5 3.5 L5 7 L8.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
+        <Chevron />
       </button>
       {open && (
         <div
@@ -194,7 +292,7 @@ function Header() {
   const working = useUser((s) => inFlight(s.state));
   // Thread pane and Activity panel both open: the channel column is narrow, so the header sheds detail.
   const cramped = useUser((s) => s.activityOpen && s.thread !== null);
-  const members = useUser((s) => 2 + (s.coworkersAvailable && s.level !== 'off' ? s.names.length : 0));
+  const members = 2 + usePeople().length;
   return (
     <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-ink-200 px-5">
       <h1 className="min-w-0 truncate text-[17px] font-bold tracking-tight text-ink-900">
@@ -209,6 +307,7 @@ function Header() {
         {members} members
       </span>
       <div className="ml-auto flex shrink-0 items-center gap-2">
+        <PlayTrace cramped={cramped} />
         {available && <Coworkers cramped={cramped} />}
         <Reset />
         <button
@@ -266,6 +365,41 @@ function Banners() {
         </div>
       )}
     </>
+  );
+}
+
+/** Above the composer of a trace chat: which trace, how far along, and the way out. */
+function TraceBanner() {
+  const trace = useUser((s) => s.trace);
+  const demo = useUser((s) => s.demo);
+  const waiting = useUser((s) => inFlight(s.state) > 0);
+  const runFinished = useUser((s) => s.state.run?.finished === true);
+  const resetting = useUser((s) => s.resetting);
+  const reset = useUser((s) => s.reset);
+  if (trace === null) return null;
+  const status = traceStatus(demo, waiting, runFinished);
+  const done = status === 'Finished';
+  return (
+    <div className="mx-5 mb-2 flex h-9 shrink-0 items-center gap-2.5 rounded-lg border border-ink-200 bg-ink-50 pl-3 pr-1.5 text-[13px]" data-testid="trace-banner" data-status={done ? 'finished' : 'playing'}>
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${done ? 'bg-ink-300' : 'animate-pulse bg-accent-500'}`} aria-hidden />
+      <span className="shrink-0 text-ink-500">Trace</span>
+      <span className="min-w-0 truncate font-mono text-[12.5px] font-medium text-ink-900" data-testid="trace-name">
+        {trace}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-ink-500" data-testid="trace-status" aria-live="polite">
+        {status}
+      </span>
+      <button
+        type="button"
+        data-testid="trace-exit"
+        disabled={resetting}
+        title="Leave the trace and start a new chat"
+        onClick={() => void reset()}
+        className="h-6 shrink-0 rounded-md border border-ink-200 bg-white px-2 text-[12.5px] font-medium text-ink-700 hover:border-ink-300 hover:bg-ink-100 disabled:opacity-50"
+      >
+        Exit trace
+      </button>
+    </div>
   );
 }
 
@@ -364,6 +498,7 @@ export default function UserApp() {
         {/* Keyed by chat: a reset starts the list (scroll, read timers, toasts) from scratch. */}
         <MessageList key={chatId ?? 'none'} />
         <TypingLine />
+        <TraceBanner />
         <UserComposer />
       </main>
       <ThreadPane />

@@ -7,9 +7,16 @@ import Ajv from 'ajv';
 import { describe, expect, it } from 'vitest';
 import fixture from '../fixtures/worked_example.fixture.json';
 import schema from './events.schema.json';
-import { inFlight } from './reducer';
-import { fold } from './replay';
+import { inFlight, initialState, reduce, type UIState } from './reducer';
 import type { ChorusEvent } from './types.gen';
+
+/** The fold of events[0..n), optionally continuing from an earlier fold. */
+function fold(events: readonly ChorusEvent[], n = events.length, from?: { state: UIState; index: number }): UIState {
+  const end = Math.max(0, Math.min(n, events.length));
+  let state = from && from.index <= end ? from.state : initialState();
+  for (let i = from && from.index <= end ? from.index : 0; i < end; i++) state = reduce(state, events[i]);
+  return state;
+}
 
 const ajv = new Ajv({ strict: false, allErrors: true });
 ajv.addSchema(schema, 'events');

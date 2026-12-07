@@ -1,4 +1,4 @@
-// HTTP and WebSocket client for the API in SPEC section 7.
+// HTTP and WebSocket client for the Chorus server.
 import type { ChorusEvent } from './state/types.gen';
 
 export type ChatMode = 'mock' | 'live';
@@ -16,27 +16,21 @@ export interface Config {
   defaults: Record<string, unknown>;
 }
 
-export interface ScenarioInfo {
-  name: string;
-  description: string;
-  people: string[];
-  duration_s: number;
-  live_ok: boolean;
-}
-
-export interface TraceInfo {
-  name: string;
-  scenario: string;
-  tag: string;
-  events: number;
-  duration_s: number;
-}
-
+/** A file of recorded events (the test fixture has this shape). */
 export interface TraceFile {
   name: string;
   scenario: string;
   tag: string;
   events: ChorusEvent[];
+}
+
+/** A scripted trace the server can play into a new, locked chat. */
+export interface DemoInfo {
+  name: string;
+  title: string;
+  description: string;
+  /** How many scripted messages it posts. */
+  steps: number;
 }
 
 /** How chatty the simulated co-workers are. */
@@ -80,12 +74,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const api = {
   config: () => request<Config>('GET', '/api/config'),
-  scenarios: () => request<ScenarioInfo[]>('GET', '/api/scenarios'),
-  traces: () => request<TraceInfo[]>('GET', '/api/traces'),
-  trace: (name: string) => request<TraceFile>('GET', `/api/traces/${encodeURIComponent(name)}`),
-  createChat: (mode: ChatMode, overrides?: Record<string, unknown>) =>
-    request<{ chat_id: string }>('POST', '/api/chats', overrides ? { mode, overrides } : { mode }),
-  /** The user view's chat: no overrides, optionally with simulated co-workers. */
+  /** A chat, optionally with simulated co-workers. */
   createUserChat: (mode: ChatMode, coworkers?: CoworkerLevel) =>
     request<{ chat_id: string }>('POST', '/api/chats', coworkers ? { mode, coworkers } : { mode }),
   deleteChat: (chatId: string) => request<void>('DELETE', `/api/chats/${encodeURIComponent(chatId)}`),
@@ -99,10 +88,9 @@ export const api = {
       `/api/chats/${encodeURIComponent(chatId)}/messages`,
       replyTo === null ? { sender, text } : { sender, text, reply_to: replyTo, ...(broadcast ? { broadcast: true } : {}) },
     ),
-  runScenario: (name: string, body: { mode: ChatMode; speed?: number; serial?: boolean }) =>
-    request<{ chat_id: string }>('POST', `/api/scenarios/${encodeURIComponent(name)}/run`, body),
-  killAgent: (chatId: string, agentId: string) =>
-    request<void>('POST', `/api/chats/${encodeURIComponent(chatId)}/agents/${encodeURIComponent(agentId)}/kill`),
+  demos: () => request<{ demos: DemoInfo[] }>('GET', '/api/demos'),
+  /** Start a scripted trace in a new chat; 409 when live mode is unavailable. */
+  playDemo: (name: string) => request<{ chat_id: string }>('POST', `/api/demos/${encodeURIComponent(name)}/play`),
 };
 
 export type SocketStatus = 'connecting' | 'open' | 'reconnecting' | 'closed';

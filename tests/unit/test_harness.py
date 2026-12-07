@@ -409,7 +409,7 @@ def test_preempt_an_amendment_stops_the_running_tool_and_is_folded_at_once():
     events, brains, state, _agent = canned_run(acts, overrides={"PREEMPT_TOOLS": True}, after=amend_soon)
     # The hour-long call is stopped at 0.5 s, not waited for; the update follows its closing result.
     assert brains[0].seen[1] == [
-        "Stopped before finishing: the request changed. Read the update and redo what is needed.",
+        "Stopped after running for 0.5 s, before finishing: the request changed. Read the update and act on it.",
         "[R1, message 2, from Alice] make it 30 days",
     ]
     done = [(e.t, e.payload.tool, e.payload.ok) for e in events if e.type == "tool_finished"]
@@ -428,7 +428,7 @@ def test_preempt_a_cancel_stops_the_running_tool():
     assert [(e.t, e.payload.ok) for e in events if e.type == "tool_finished"] == [(0.5, False)]
     agent.convo.flush()
     agent.convo.validate()
-    assert agent.convo.messages[-1]["content"][0]["content"] == "Stopped: this request ended."
+    assert agent.convo.messages[-1]["content"][0]["content"] == "Stopped after running for 0.5 s: this request ended."
     assert state.agents["A1"].phase == "idle"
 
 

@@ -62,30 +62,12 @@ class EventsOut(BaseModel):
     events: list[dict[str, Any]]
 
 
-class ScenarioOut(BaseModel):
+class DemoOut(BaseModel):
     name: str
+    title: str
     description: str
-    people: list[str]
-    duration_s: float
-    live_ok: bool
+    steps: int
 
 
-class RunIn(_Body):
-    mode: Mode = "mock"
-    speed: float | None = Field(default=None, gt=0, le=64)
-    serial: bool = False
-
-
-class TraceInfo(BaseModel):
-    name: str
-    scenario: str
-    tag: str
-    events: int
-    duration_s: float
-
-
-class TraceOut(BaseModel):
-    name: str
-    scenario: str
-    tag: str
-    events: list[dict[str, Any]]
+class DemosOut(BaseModel):
+    demos: list[DemoOut]

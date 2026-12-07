@@ -304,8 +304,7 @@ describe('activity panel', () => {
     expect(screen.getByTestId('activity-empty').textContent).toBe('No agents yet.Ask Chorus something.');
     expect(screen.getByTestId('toolbox-empty').textContent).toBe('Empty. Chorus writes its own tools as it needs them, and every worker can reuse them.');
     expect(screen.getByTestId('activity-summary').textContent).toBe('Idle');
-    const link = screen.getByTestId('system-view-link');
-    expect([link.textContent, link.getAttribute('href'), link.getAttribute('target')]).toEqual(['Full system view ↗', '/', '_blank']);
+    expect(screen.queryByTestId('system-view-link')).toBeNull();
     expect(sessionStorage.getItem('chorus.user.activity')).toBe('1');
 
     // A reload (same session) finds it open; closing forgets it.

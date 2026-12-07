@@ -10,7 +10,6 @@ CHORUS_STATIC, CHORUS_DB, CHORUS_MOCK, CHORUS_TRACES.
 from __future__ import annotations
 
 import contextlib
-import json
 import logging
 import os
 from collections.abc import AsyncIterator
@@ -26,15 +25,17 @@ from chorus.api import schemas
 from chorus.api.ws import stream_chat
 from chorus.config import Settings, load_settings
 from chorus.coworkers import NAMES, CoworkerSim
+from chorus.demos import DEMOS, DemoPlayer
 from chorus.engine import Engine
 from chorus.ingest import BadMessage
-from chorus.player import LiveKit, ScenarioPlayer
-from chorus.scenarios import Scenario, load_all
+from chorus.player import LiveKit
 
 log = logging.getLogger("chorus.api")
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_STATIC = ROOT / "web" / "dist"
-DEFAULT_TRACES = ROOT / "traces"
+# What a live chat runs with on top of the defaults: real tools can run long, so they are stopped
+# the moment their request changes, and waiting messages are classified ahead of their turn.
+LIVE_OVERRIDES: dict[str, Any] = {"PREEMPT_TOOLS": True, "ROUTER_PREFETCH": 8}
 
 
 def _flag(name: str) -> bool:
@@ -50,71 +51,15 @@ def remove_db(path: str) -> None:
             os.remove(path + suffix)
 
 
-def split_trace_name(name: str) -> tuple[str, str]:
-    """'worked_example.mock' -> ('worked_example', 'mock')."""
-    scenario, _, tag = name.rpartition(".")
-    return (scenario, tag) if scenario else (name, "")
-
-
-class TraceLibrary:
-    """traces/<scenario>.<tag>.jsonl, listed with event counts and durations (cached by mtime)."""
-
-    def __init__(self, directory: Path) -> None:
-        self.directory = directory
-        self._cache: dict[str, tuple[float, schemas.TraceInfo]] = {}
-
-    def path(self, name: str) -> Path | None:
-        if not name or "/" in name or "\\" in name or name.startswith("."):
-            return None
-        p = self.directory / f"{name}.jsonl"
-        return p if p.is_file() else None
-
-    def info(self, p: Path) -> schemas.TraceInfo:
-        mtime = p.stat().st_mtime
-        hit = self._cache.get(p.name)
-        if hit is not None and hit[0] == mtime:
-            return hit[1]
-        n, first, last = 0, 0.0, 0.0
-        with open(p, encoding="utf-8") as f:
-            for line in f:
-                if not line.strip():
-                    continue
-                t = float(json.loads(line).get("t", 0.0))
-                if n == 0:
-                    first = t
-                last = t
-                n += 1
-        scenario, tag = split_trace_name(p.stem)
-        info = schemas.TraceInfo(name=p.stem, scenario=scenario, tag=tag, events=n, duration_s=round(last - first, 3))
-        self._cache[p.name] = (mtime, info)
-        return info
-
-    def list(self) -> list[schemas.TraceInfo]:
-        if not self.directory.is_dir():
-            return []
-        return [self.info(p) for p in sorted(self.directory.glob("*.jsonl"))]
-
-    def read(self, name: str) -> schemas.TraceOut | None:
-        p = self.path(name)
-        if p is None:
-            return None
-        with open(p, encoding="utf-8") as f:
-            events = [json.loads(line) for line in f if line.strip()]
-        scenario, tag = split_trace_name(name)
-        return schemas.TraceOut(name=name, scenario=scenario, tag=tag, events=events)
-
-
 class Server:
     """Everything the routes share. Built in the lifespan, inside the running loop."""
 
-    def __init__(self, settings: Settings, engine: Engine, traces: TraceLibrary) -> None:
+    def __init__(self, settings: Settings, engine: Engine) -> None:
         self.settings = settings
         self.engine = engine
-        self.traces = traces
         self.live_status = live_mod.LiveStatus(False, "ANTHROPIC_API_KEY is not set; live mode is unavailable.")
         self.kit: LiveKit | None = None
-        self.scenarios: dict[str, Scenario] = {}
-        self.players: list[ScenarioPlayer] = []
+        self.demos: dict[str, DemoPlayer] = {}  # chat id -> the trace playing into it
 
     def require_live(self) -> LiveKit:
         if self.kit is None or not self.live_status.available:
@@ -151,7 +96,6 @@ def create_app(
     db_path: str | None = None,
     recover: bool | None = None,
     static_dir: str | Path | None = None,
-    traces_dir: str | Path | None = None,
     probe_live: bool | None = None,
     ping_s: float | None = None,
 ) -> FastAPI:
@@ -160,7 +104,6 @@ def create_app(
     do_probe = (not _flag("CHORUS_MOCK")) if probe_live is None else probe_live
     path = db_path or os.environ.get("CHORUS_DB") or cfg.DB_PATH
     static = Path(static_dir or os.environ.get("CHORUS_STATIC") or DEFAULT_STATIC)
-    library = TraceLibrary(Path(traces_dir or os.environ.get("CHORUS_TRACES") or DEFAULT_TRACES))
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -169,7 +112,7 @@ def create_app(
                 remove_db(path)
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         engine = Engine(cfg, mode="mock", db_path=path, recover=do_recover)
-        srv = Server(cfg, engine, library)
+        srv = Server(cfg, engine)
         app.state.server = srv
         if not do_probe:
             srv.live_status = live_mod.LiveStatus(False, "The server was started in mock mode.")
@@ -179,20 +122,14 @@ def create_app(
                 srv.kit = LiveKit.create(cfg)
         log.info("%s", srv.live_status.detail)
         if not srv.live_status.available:
-            log.warning("Live mode is off: scenarios and chats run in mock mode only.")
-        try:
-            all_scenarios = load_all()
-        except Exception:
-            log.exception("could not load the scenarios")
-            all_scenarios = []
-        srv.scenarios = {s.name: s for s in all_scenarios}
+            log.warning("Live mode is off: chats run in mock mode only.")
         if do_recover:
             recovered = engine.recover_chats(**_recovery_kwargs(srv.kit))
             log.info("recovered %d chat(s) from %s", len(recovered), path)
         try:
             yield
         finally:
-            for p in srv.players:
+            for p in srv.demos.values():
                 p.cancel()
             await engine.shutdown()
             if srv.kit is not None:
@@ -244,8 +181,8 @@ def create_app(
         if body.coworkers != "off":
             srv.coworker_client()  # 409 before anything is created
         overrides = body.overrides
-        if body.mode == "live":  # real tools can run long: stop them the moment the request changes
-            overrides = {"PREEMPT_TOOLS": True, **(body.overrides or {})}
+        if body.mode == "live":
+            overrides = {**LIVE_OVERRIDES, **(body.overrides or {})}
         try:
             rt = srv.engine.create_chat(overrides=overrides, mode=body.mode, **kwargs)
         except ValueError as e:  # unknown or invalid settings
@@ -258,9 +195,9 @@ def create_app(
         """Reset: stop the chat's co-workers, router and agents. Its events stay in the database."""
         srv = server()
         chat(chat_id)
-        for p in srv.players:
-            if any(c.chat_id == chat_id for c in p.chats):
-                p.cancel()
+        player = srv.demos.pop(chat_id, None)
+        if player is not None:
+            player.cancel()
         await srv.engine.close_chat(chat_id)
         return Response(status_code=204)
 
@@ -277,6 +214,8 @@ def create_app(
     @app.post("/api/chats/{chat_id}/messages", status_code=201, response_model=schemas.MessageOut)
     async def post_message(chat_id: str, body: schemas.MessageIn) -> schemas.MessageOut:
         rt = chat(chat_id)
+        if chat_id in server().demos:
+            raise HTTPException(409, "This chat is playing a trace: its input is locked.")
         logged: list[int] = []
 
         def on_event(e: Any) -> None:
@@ -297,65 +236,32 @@ def create_app(
         chat(chat_id)
         return schemas.EventsOut(events=server().engine.events(chat_id, since))
 
-    @app.post("/api/chats/{chat_id}/agents/{agent_id}/kill", status_code=204)
-    async def kill_agent(chat_id: str, agent_id: str) -> Response:
-        if not chat(chat_id).kill_agent(agent_id):
-            raise HTTPException(404, f"No running agent {agent_id} in chat {chat_id}")
-        return Response(status_code=204)
-
     @app.websocket("/ws/chats/{chat_id}")
     async def ws_chat(ws: WebSocket, chat_id: str, since: int = 0) -> None:
         kwargs = {} if ping_s is None else {"ping_s": ping_s}
         await stream_chat(ws, server().engine, chat_id, since, **kwargs)
 
-    # ---- scenarios ----
+    # ---- scripted live traces ----
 
-    @app.get("/api/scenarios", response_model=list[schemas.ScenarioOut])
-    async def get_scenarios() -> list[schemas.ScenarioOut]:
-        srv = server()
-        out = []
-        for sc in srv.scenarios.values():
-            out.append(
-                schemas.ScenarioOut(
-                    name=sc.name, description=sc.description, people=sc.people, duration_s=sc.duration_s,
-                    live_ok=sc.live_ok,
-                )
-            )
-        return out
-
-    @app.post("/api/scenarios/{name}/run", status_code=201, response_model=schemas.ChatOut)
-    async def run_scenario(name: str, body: schemas.RunIn) -> schemas.ChatOut:
-        srv = server()
-        sc = srv.scenarios.get(name)
-        if sc is None:
-            raise HTTPException(404, f"Unknown scenario {name}")
-        kit = None
-        if body.mode == "live":
-            if not sc.live_ok:
-                raise HTTPException(400, f"Scenario {name} scripts failures and cannot run live")
-            kit = srv.require_live()
-        player = ScenarioPlayer(
-            srv.engine, sc, mode=body.mode, speed=body.speed or 1.0, serial=body.serial, live=kit
+    @app.get("/api/demos", response_model=schemas.DemosOut)
+    async def get_demos() -> schemas.DemosOut:
+        return schemas.DemosOut(
+            demos=[schemas.DemoOut(name=d.name, title=d.title, description=d.description, steps=len(d.steps)) for d in DEMOS.values()]
         )
-        try:
-            player.start()
-        except ValueError as e:
-            raise HTTPException(400, _short(e)) from None
-        srv.players = [p for p in srv.players if p.task is not None and not p.task.done()] + [player]
-        return schemas.ChatOut(chat_id=player.chat_id)
 
-    # ---- traces ----
-
-    @app.get("/api/traces", response_model=list[schemas.TraceInfo])
-    async def get_traces() -> list[schemas.TraceInfo]:
-        return server().traces.list()
-
-    @app.get("/api/traces/{name}", response_model=schemas.TraceOut)
-    async def get_trace(name: str) -> schemas.TraceOut:
-        trace = server().traces.read(name)
-        if trace is None:
+    @app.post("/api/demos/{name}/play", status_code=201, response_model=schemas.ChatOut)
+    async def play_demo(name: str) -> schemas.ChatOut:
+        srv = server()
+        demo = DEMOS.get(name)
+        if demo is None:
             raise HTTPException(404, f"Unknown trace {name}")
-        return trace
+        kwargs = srv.require_live().chat_kwargs()
+        rt = srv.engine.create_chat(overrides={**LIVE_OVERRIDES, **demo.overrides}, mode="live", scenario=demo.name, **kwargs)
+        player = DemoPlayer(rt, demo)
+        srv.demos = {c: p for c, p in srv.demos.items() if c in srv.engine.chats}
+        srv.demos[rt.chat_id] = player
+        player.start()
+        return schemas.ChatOut(chat_id=rt.chat_id)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
     async def no_such_route(rest: str) -> Response:

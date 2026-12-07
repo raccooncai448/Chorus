@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from chorus import events as ev
 from chorus.router import rules
@@ -42,6 +42,53 @@ class Router:
         self.store = rt.store
         #: (seq, rule decision or None) per message, when rt.shadow_rules is on and rules are off.
         self.rule_shadow: list[tuple[int, Decision | None]] = []
+        #: seq -> a classification started ahead of the message's turn (live chats, ROUTER_PREFETCH).
+        self._ahead: dict[int, asyncio.Task[tuple[tuple[Any, ...], Decision]]] = {}
+
+    # ---- classifying ahead ----
+    # Messages are still applied strictly one at a time, in seq order. Only the model call is
+    # started early, against the board as it was then; when the message's turn comes the early
+    # answer is used only if it cannot have been changed by what was applied in between.
+
+    def _board_sig(self) -> tuple[Any, ...]:
+        return tuple((r.id, r.version, r.status, r.settled) for r in self.rt.state.requests.values())
+
+    async def _classify_ahead(self, msg: Message) -> tuple[tuple[Any, ...], Decision]:
+        sig = self._board_sig()
+        d = await asyncio.wait_for(
+            self.rt.classifier.classify(self.hinted(msg), self.candidates(msg), self.recent(msg.seq)),
+            self.rt.settings.ROUTER_TIMEOUT_S,
+        )
+        return sig, d
+
+    def _prefetch(self, after_seq: int) -> None:
+        rt = self.rt
+        n = rt.settings.ROUTER_PREFETCH
+        if n <= 0 or not rt.rules_enabled:
+            return
+        self._ahead = {s: t for s, t in self._ahead.items() if s >= after_seq}  # keep this message's own
+        waiting = sorted(s for s, m in rt.state.messages.items() if s > after_seq and not m.is_agent)
+        for s in waiting[:n]:
+            if s not in self._ahead:
+                task = asyncio.get_running_loop().create_task(self._classify_ahead(rt.state.messages[s]))
+                task.add_done_callback(lambda t: t.cancelled() or t.exception())  # never "never retrieved"
+                self._ahead[s] = task
+
+    async def _early(self, msg: Message) -> Decision | None:
+        task = self._ahead.pop(msg.seq, None)
+        if task is None:
+            return None
+        try:
+            sig, d = await task
+        except Exception:  # noqa: BLE001 - classify it again in turn
+            return None
+        if sig == self._board_sig():
+            return d  # nothing was applied in between: exactly what a fresh call would have seen
+        # The board moved. A confident "new, self-contained request" for an addressed, top-level
+        # message does not depend on the board; anything else is classified again.
+        if d.kind == Kind.NEW and d.confidence >= 0.85 and msg.mentions_agent and msg.reply_to is None:
+            return d
+        return None
 
     def candidates(self, msg: Message | None = None) -> list[Request]:
         rt = self.rt
@@ -79,6 +126,9 @@ class Router:
                     d = rules.classify(msg, cands, rt.state, rt.settings, rt.now())
                 elif rt.shadow_rules:
                     self.rule_shadow.append((seq, rules.classify(msg, cands, rt.state, rt.settings, rt.now())))
+                self._prefetch(seq)
+                if d is None:
+                    d = await self._early(msg)
                 if d is None:
                     d = await asyncio.wait_for(
                         rt.classifier.classify(self.hinted(msg), cands, self.recent(seq)),

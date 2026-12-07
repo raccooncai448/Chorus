@@ -5,11 +5,8 @@ import json
 
 from fastapi.testclient import TestClient
 
-from chorus import events
 from chorus.api.app import create_app
 from chorus.config import sim_settings
-from chorus.scenarios import load_scenario
-from chorus.sim import invariants
 
 from .conftest import read_until
 
@@ -84,75 +81,6 @@ def test_websocket_pings_when_idle_and_rejects_unknown_chats(client):
         assert closed["type"] == "websocket.close" and closed["code"] == 4404
 
 
-def test_run_a_scenario_end_to_end_in_mock_mode(client):
-    scenarios = {s["name"]: s for s in client.get("/api/scenarios").json()}
-    we = scenarios["worked_example"]
-    assert set(we) == {
-        "name", "description", "people", "duration_s", "live_ok",
-    }
-    assert we["people"] == ["Alice", "Bob", "Carol"] and we["duration_s"] == 25.0 and we["live_ok"] is True
-    assert scenarios["deadline"]["live_ok"] is False
-
-    r = client.post("/api/scenarios/worked_example/run", json={"mode": "mock", "speed": 16})
-    assert r.status_code == 201
-    chat_id = r.json()["chat_id"]
-    with client.websocket_connect(f"/ws/chats/{chat_id}?since=0") as ws:
-        got = read_until(ws, is_type("run_finished"))
-    assert got[0]["type"] == "run_started" and got[0]["payload"]["scenario"] == "worked_example"
-    assert got[0]["payload"]["config"]["KEEP_ALIVE_S"] == 60
-    assert got[-1]["payload"]["reason"] == "quiescent"
-    trace = [events.parse(e) for e in got]
-    assert invariants.check(trace, "mock", load_scenario("worked_example")) == []
-    humans = [e for e in got if e["type"] == "message_logged"]
-    replies = [e["payload"] for e in got if e["type"] == "reply_posted"]
-    stale = [e for e in got if e["type"] == "gate_verdict" and e["payload"]["verdict"] == "stale"]
-    assert len(humans) == 7 and len(stale) == 1
-    assert [p["kind"] for p in replies] == ["answer", "answer", "answer", "correction"]
-    assert all(e["payload"]["method"] == "oracle" for e in got if e["type"] == "message_classified")
-    final = replies[-1]["request"]
-    assert final["version"] == final["emitted"] == 10
-
-    # a typed message into the finished scenario chat still works (heuristic: no label)
-    with client.websocket_connect(f"/ws/chats/{chat_id}?since={got[-1]['eid']}") as ws:
-        client.post(f"/api/chats/{chat_id}/messages", json={"sender": "Dave", "text": "@agent and AVAX?"})
-        more = read_until(ws, is_type("reply_posted"))
-    assert next(e for e in more if e["type"] == "message_classified")["payload"]["method"] == "heuristic"
-    assert more[-1]["payload"]["kind"] == "answer"
-
-
-def test_serial_run_sets_one_work_slot(client):
-    r = client.post("/api/scenarios/burst/run", json={"mode": "mock", "speed": 32, "serial": True})
-    chat_id = r.json()["chat_id"]
-    with client.websocket_connect(f"/ws/chats/{chat_id}") as ws:
-        got = read_until(ws, is_type("run_finished"))
-    assert got[0]["payload"]["config"]["MAX_ACTIVE_THREADS_PER_CHAT"] == 1
-    trace = [events.parse(e) for e in got]
-    assert invariants.check(trace, "mock", load_scenario("burst")) == []
-    assert sum(e["type"] == "reply_posted" for e in got) == 8
-
-
-def test_kill_endpoint_reseeds_and_answers_once(client):
-    chat_id = new_chat(client)
-    with client.websocket_connect(f"/ws/chats/{chat_id}") as ws:
-        client.post(f"/api/chats/{chat_id}/messages", json={"sender": "Alice", "text": "@agent slow one"})
-        got = read_until(ws, is_type("tool_started"))
-        agent_id = got[-1]["payload"]["agent_id"]
-        assert client.post(f"/api/chats/{chat_id}/agents/{agent_id}/kill").status_code == 204
-        got += read_until(ws, is_type("reply_posted"))
-    types = [e["type"] for e in got]
-    assert "agent_crashed" in types and "request_restarted" in types
-    spawned = [e["payload"] for e in got if e["type"] == "agent_spawned"]
-    assert len(spawned) == 2 and spawned[1]["seeded"] is True
-    assert sum(t == "reply_posted" for t in types) == 1
-    assert got[-1]["payload"]["request"]["restarts"] == 1
-    assert invariants.check([events.parse(e) for e in got], "mock") == []
-    # killing it again: there is no such running agent
-    r = client.post(f"/api/chats/{chat_id}/agents/{agent_id}/kill")
-    assert r.status_code == 404 and isinstance(r.json()["detail"], str)
-    assert client.post(f"/api/chats/{chat_id}/agents/A99/kill").status_code == 404
-    assert client.post("/api/chats/nope/agents/A1/kill").status_code == 404
-
-
 def test_errors_are_4xx_with_a_string_detail(client):
     chat_id = new_chat(client)
     cases = [
@@ -165,11 +93,6 @@ def test_errors_are_4xx_with_a_string_detail(client):
         ("post", "/api/chats", {"mode": "mock", "overrides": {"NOPE": 1}}, 400),
         ("post", "/api/chats", {"mode": "banana"}, 400),
         ("post", "/api/chats", {"mode": "live"}, 409),
-        ("post", "/api/scenarios/worked_example/run", {"mode": "live"}, 409),
-        ("post", "/api/scenarios/deadline/run", {"mode": "live"}, 400),
-        ("post", "/api/scenarios/nope/run", {"mode": "mock"}, 404),
-        ("post", "/api/scenarios/burst/run", {"mode": "mock", "speed": 0}, 400),
-        ("get", "/api/traces/nope", None, 404),
         ("get", "/api/nope", None, 404),
     ]
     for method, path, body, status in cases:
@@ -184,26 +107,6 @@ def test_chat_overrides_apply(client):
     chat_id = new_chat(client, overrides={"MAX_ACTIVE_THREADS_PER_CHAT": 2})
     started = client.get(f"/api/chats/{chat_id}/events").json()["events"][0]
     assert started["payload"]["config"]["MAX_ACTIVE_THREADS_PER_CHAT"] == 2
-
-
-def test_traces_are_listed_and_served(client, traces_dir):
-    assert client.get("/api/traces").json() == []
-    r = client.post("/api/scenarios/stale_race/run", json={"mode": "mock", "speed": 16})
-    with client.websocket_connect(f"/ws/chats/{r.json()['chat_id']}") as ws:
-        got = read_until(ws, is_type("run_finished"))
-    (traces_dir / "stale_race.mock.jsonl").write_text("".join(json.dumps(e) + "\n" for e in got))
-    listed = client.get("/api/traces").json()
-    assert listed == [
-        {
-            "name": "stale_race.mock", "scenario": "stale_race", "tag": "mock", "events": len(got),
-            "duration_s": round(got[-1]["t"] - got[0]["t"], 3),
-        }
-    ]
-    body = client.get("/api/traces/stale_race.mock").json()
-    assert set(body) == {"name", "scenario", "tag", "events"}
-    assert (body["name"], body["scenario"], body["tag"]) == ("stale_race.mock", "stale_race", "mock")
-    assert body["events"] == got
-    assert client.get("/api/traces/..%2Fsecrets").status_code == 404
 
 
 def test_static_app_is_served_with_a_fallback(tmp_path):
@@ -257,3 +160,16 @@ def test_config_reports_market_data_and_sandbox_and_no_keys(client):
     assert body["market_data"] == "none" and body["market_data_detail"]
     assert body["sandbox"] in ("seatbelt", "subprocess")
     assert "MASSIVE_API_KEY" not in json.dumps(body)
+
+
+def test_traces_are_listed_and_need_live_mode(client):
+    demos = client.get("/api/demos").json()["demos"]
+    assert [d["name"] for d in demos] == [
+        "test_basic_preemption", "test_tool_preemption", "test_parallel", "test_agent_communication", "test_non_thread",
+    ]
+    assert next(d for d in demos if d["name"] == "test_parallel")["steps"] == 50
+    assert all(set(d) == {"name", "title", "description", "steps"} for d in demos)
+    assert client.post("/api/demos/test_parallel/play").status_code == 409  # no live mode in tests
+    assert client.post("/api/demos/nope/play").status_code == 404
+    for gone in ("/api/scenarios", "/api/traces"):
+        assert client.get(gone).status_code == 404

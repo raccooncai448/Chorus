@@ -490,7 +490,7 @@ def test_typing_ends_when_the_persona_will_not_speak():
 def make_client(tmp_path, stub: StubClient | None) -> TestClient:
     app = create_app(
         sim_settings(), db_path=":memory:", probe_live=False, static_dir=tmp_path / "no-static",
-        traces_dir=tmp_path, ping_s=0.2,
+        ping_s=0.2,
     )
     client = TestClient(app)
     client.__enter__()

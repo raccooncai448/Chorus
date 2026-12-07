@@ -17,48 +17,9 @@ body {
 }
 
 @layer components {
-  .panel-title {
-    @apply text-[0.72rem] font-semibold uppercase tracking-[0.09em] text-ink-500;
-  }
-  .ctl {
-    @apply h-8 rounded-md border border-ink-200 bg-white px-2.5 text-[0.87rem] text-ink-800 outline-none transition-colors;
-  }
-  .ctl:hover:not(:disabled) {
-    @apply border-ink-300;
-  }
-  .ctl:focus-visible {
-    @apply border-accent-400 ring-2 ring-accent-100;
-  }
-  .ctl:disabled {
-    @apply cursor-not-allowed bg-ink-50 text-ink-400;
-  }
-  .btn {
-    @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-ink-200 bg-white px-3 text-[0.87rem] font-medium text-ink-700 outline-none transition-colors;
-  }
-  .btn:hover:not(:disabled) {
-    @apply border-ink-300 bg-ink-50;
-  }
-  .btn:focus-visible {
-    @apply ring-2 ring-accent-100;
-  }
-  .btn:disabled {
-    @apply cursor-not-allowed text-ink-300;
-  }
-  .btn-primary {
-    @apply border-accent-600 bg-accent-600 text-white;
-  }
-  .btn-primary:hover:not(:disabled) {
-    @apply border-accent-700 bg-accent-700;
-  }
-  .btn-primary:disabled {
-    @apply border-ink-200 bg-ink-200 text-white;
-  }
   /* A Slack-style mention chip: accent text on a light accent ground. */
   .mention {
     @apply rounded-[3px] bg-accent-50 px-[2px] font-medium not-italic text-accent-600;
-  }
-  .tag {
-    @apply inline-flex h-[1.25rem] items-center rounded px-1.5 font-mono text-[0.72rem] font-medium leading-none;
   }
 }
 
@@ -67,91 +28,7 @@ body {
   scrollbar-color: #d4d4da transparent;
 }
 
-/* Scrubber: a thin track with a round thumb; ticks are drawn behind it. */
-.scrubber {
-  -webkit-appearance: none;
-  appearance: none;
-  background: transparent;
-  height: 20px;
-  width: 100%;
-  margin: 0;
-  cursor: pointer;
-}
-.scrubber::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background: transparent;
-}
-.scrubber::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  height: 14px;
-  width: 14px;
-  margin-top: -5px;
-  border-radius: 50%;
-  background: #26262d;
-  border: 2px solid #fff;
-  box-shadow: 0 0 0 1px #26262d;
-}
-.scrubber::-moz-range-track {
-  height: 4px;
-  background: transparent;
-}
-.scrubber::-moz-range-thumb {
-  height: 10px;
-  width: 10px;
-  border-radius: 50%;
-  background: #26262d;
-  border: 2px solid #fff;
-  box-shadow: 0 0 0 1px #26262d;
-}
-.scrubber:focus-visible {
-  outline: none;
-}
-.scrubber:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 1px #26262d, 0 0 0 4px #c3ccf7;
-}
-
-@keyframes caption-in {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.caption-in {
-  animation: caption-in 160ms ease-out;
-}
-@keyframes banner-in {
-  from {
-    opacity: 0;
-    transform: scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.banner-in {
-  animation: banner-in 220ms ease-out;
-}
-
-/* A collapsed thread's counter flashes when a new reply lands. */
-@keyframes thread-bump {
-  from {
-    background: #c3ccf7;
-  }
-  to {
-    background: transparent;
-  }
-}
-.thread-bump {
-  animation: thread-bump 1200ms ease-out;
-}
-
-/* ---- user view (/chat) ---- */
+/* ---- chat view ---- */
 /* Slack's unread-mention ground: pale yellow with a left accent. */
 .u-highlight {
   background: #fdf5d7;

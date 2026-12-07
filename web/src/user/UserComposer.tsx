@@ -1,12 +1,13 @@
 // The Slack-style message box of the user view: a bordered, rounded box with a
 // growing textarea, the shared @-mention autocomplete, and a send button. The
 // channel has one (top-level messages) and the thread pane has one (replies,
-// with "Also send to # channel").
+// with "Also send to # channel"). Both are locked while the chat plays a trace.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ASSISTANT_NAME, matchMentions, MentionMenu, mentionTokenAt } from '../components/Mentions';
 import { useUser } from './store';
 
 export const CHANNEL = 'trading-desk';
+export const LOCKED_TEXT = 'Input is locked while a trace plays';
 const MAX_HEIGHT = 200;
 
 /** `thread`: the root seq this box replies to (the thread pane's box); without it, the channel's box. */
@@ -14,6 +15,7 @@ export default function UserComposer({ thread }: { thread?: number }) {
   const inThread = thread !== undefined;
   const id = inThread ? 'user-thread' : 'user';
   const send = useUser((s) => s.send);
+  const locked = useUser((s) => s.trace !== null);
   const [broadcast, setBroadcast] = useState(false);
   const coworkersOn = useUser((s) => s.coworkersAvailable && s.level !== 'off');
   const coworkers = useUser((s) => s.names);
@@ -27,7 +29,7 @@ export default function UserComposer({ thread }: { thread?: number }) {
   const [active, setActive] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
   const nextCaret = useRef<number | null>(null);
-  const token = dismissed ? null : mentionTokenAt(text, caret);
+  const token = dismissed || locked ? null : mentionTokenAt(text, caret);
   const options = token ? matchMentions(token.query, names) : [];
   const menuOpen = options.length > 0;
   const activeIdx = Math.min(active, options.length - 1);
@@ -43,8 +45,16 @@ export default function UserComposer({ thread }: { thread?: number }) {
     }
   }, [text]);
 
+  // Locking drops any draft: it could not be sent, and must not reappear in the next chat.
   useEffect(() => {
-    if (!prefill) return;
+    if (!locked) return;
+    setText('');
+    setCaret(0);
+    setBroadcast(false);
+  }, [locked]);
+
+  useEffect(() => {
+    if (!prefill || locked) return;
     setText(prefill.text);
     setCaret(prefill.text.length);
     setDismissed(true);
@@ -79,7 +89,7 @@ export default function UserComposer({ thread }: { thread?: number }) {
   };
 
   const submit = () => {
-    if (!text.trim()) return;
+    if (locked || !text.trim()) return;
     void send(text, inThread ? { replyTo: thread, broadcast } : undefined);
     setBroadcast(false);
     setText('');
@@ -88,6 +98,7 @@ export default function UserComposer({ thread }: { thread?: number }) {
   };
 
   const startMention = () => {
+    if (locked) return;
     const el = input.current;
     const at = el?.selectionStart ?? text.length;
     const needsSpace = at > 0 && !/\s/.test(text[at - 1]);
@@ -125,12 +136,16 @@ export default function UserComposer({ thread }: { thread?: number }) {
     }
   };
 
-  const canSend = text.trim().length > 0;
+  const canSend = !locked && text.trim().length > 0;
   return (
     <div className={`shrink-0 ${inThread ? 'px-4 pb-4 pt-1' : 'px-5 pb-5'}`}>
       <div
-        className="relative rounded-xl border border-ink-300 bg-white shadow-[0_1px_2px_rgba(23,23,28,0.04)] transition-colors focus-within:border-ink-500"
+        className={`relative rounded-xl border shadow-[0_1px_2px_rgba(23,23,28,0.04)] transition-colors ${
+          locked ? 'cursor-not-allowed border-ink-200 bg-ink-50' : 'border-ink-300 bg-white focus-within:border-ink-500'
+        }`}
         data-testid={`${id}-composer`}
+        data-locked={locked || undefined}
+        title={locked ? LOCKED_TEXT : undefined}
       >
         {menuOpen && (
           <div className="absolute bottom-full left-2 z-30">
@@ -142,14 +157,16 @@ export default function UserComposer({ thread }: { thread?: number }) {
           rows={1}
           data-testid={`${id}-composer-input`}
           aria-label={inThread ? 'Reply in thread' : `Message #${CHANNEL}`}
-          placeholder={inThread ? 'Reply…' : `Message #${CHANNEL}`}
-          className="block w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-[15px] leading-[22px] text-ink-900 outline-none placeholder:text-ink-400"
+          placeholder={locked ? LOCKED_TEXT : inThread ? 'Reply…' : `Message #${CHANNEL}`}
+          disabled={locked}
+          className="block w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-[15px] leading-[22px] text-ink-900 outline-none placeholder:text-ink-400 disabled:cursor-not-allowed"
           autoComplete="off"
           role="combobox"
           aria-expanded={menuOpen}
           aria-autocomplete="list"
-          value={text}
+          value={locked ? '' : text}
           onChange={(e) => {
+            if (locked) return;
             setText(e.target.value);
             setCaret(e.target.selectionStart ?? e.target.value.length);
             setDismissed(false);
@@ -162,16 +179,17 @@ export default function UserComposer({ thread }: { thread?: number }) {
           onBlur={() => setDismissed(true)}
         />
         {inThread && (
-          <label className="flex h-7 cursor-pointer select-none items-center gap-2 px-3.5 text-[13px] text-ink-600">
+          <label className={`flex h-7 select-none items-center gap-2 px-3.5 text-[13px] ${locked ? 'cursor-not-allowed text-ink-400' : 'cursor-pointer text-ink-600'}`}>
             <input
               type="checkbox"
               data-testid="user-thread-broadcast"
-              checked={broadcast}
-              onChange={(e) => setBroadcast(e.target.checked)}
-              className="h-[14px] w-[14px] cursor-pointer rounded border-ink-300 accent-accent-600"
+              checked={broadcast && !locked}
+              disabled={locked}
+              onChange={(e) => !locked && setBroadcast(e.target.checked)}
+              className="h-[14px] w-[14px] cursor-pointer rounded border-ink-300 accent-accent-600 disabled:cursor-not-allowed"
             />
             <span>
-              Also send to <span className="font-medium text-ink-700"># {CHANNEL}</span>
+              Also send to <span className={`font-medium ${locked ? '' : 'text-ink-700'}`}># {CHANNEL}</span>
             </span>
           </label>
         )}
@@ -181,9 +199,10 @@ export default function UserComposer({ thread }: { thread?: number }) {
             data-testid={`${id}-mention-button`}
             title="Mention someone"
             aria-label="Mention someone"
+            disabled={locked}
             onMouseDown={(e) => e.preventDefault()}
             onClick={startMention}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-[16px] font-medium leading-none text-ink-500 hover:bg-ink-100 hover:text-ink-800"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-[16px] font-medium leading-none text-ink-500 hover:bg-ink-100 hover:text-ink-800 disabled:cursor-not-allowed disabled:text-ink-300 disabled:hover:bg-transparent"
           >
             @
           </button>

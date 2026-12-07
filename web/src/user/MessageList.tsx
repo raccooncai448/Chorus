@@ -83,6 +83,7 @@ const SUGGESTIONS = ['@Chorus what is the BTC price?', '@Chorus compare ETH and 
 
 function Intro({ empty }: { empty: boolean }) {
   const suggest = useUser((s) => s.suggest);
+  const locked = useUser((s) => s.trace !== null);
   const marketData = useUser((s) => s.config?.market_data);
   const dataNote = marketData === 'simulated' ? 'Market data is simulated (no data key)' : marketData === 'none' ? 'No market-data key configured' : null;
   return (
@@ -97,7 +98,7 @@ function Intro({ empty }: { empty: boolean }) {
           {dataNote}
         </p>
       )}
-      {empty && (
+      {empty && !locked && (
         <div className="mt-4 flex flex-wrap gap-2">
           {SUGGESTIONS.map((s) => (
             <button

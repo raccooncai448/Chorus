@@ -1,9 +1,9 @@
-// State of the user view (`/chat`): one chat, folded with the same reducer as the
-// system view, plus what only this view needs (read marks, toasts, co-workers).
+// State of the chat view: one chat, folded from its events, plus read marks, toasts,
+// co-workers and the scripted traces ("Play trace") that run in a locked chat.
 import { create } from 'zustand';
-import { api, ApiError, ChatSocket, type ChatMode, type Config, type CoworkerLevel } from '../api';
+import { api, ApiError, ChatSocket, type ChatMode, type Config, type CoworkerLevel, type DemoInfo } from '../api';
+import { PERSONAS } from '../components/Mentions';
 import { chatThreads, initialState, reduce, type UIState } from '../state/reducer';
-import { PERSONAS } from '../state/store';
 import type { ChorusEvent } from '../state/types.gen';
 import { emptyToolbox, foldToolbox, foldWork, ME, type Toolbox, type Work } from './logic';
 
@@ -20,7 +20,7 @@ const ACTIVITY_KEY = 'chorus.user.activity';
 /** From this window width up, the thread pane and the Activity panel fit side by side. */
 export const BOTH_PANELS_PX = 1360;
 const roomForBoth = () => typeof window !== 'undefined' && window.innerWidth >= BOTH_PANELS_PX;
-/** Dev aid: `/chat?chat=<id>` attaches the user view to an existing chat (e.g. a scenario run). */
+/** Dev aid: `?chat=<id>` attaches the view to an existing chat. */
 const chatParam = () => {
   try {
     return new URLSearchParams(location.search).get('chat');
@@ -63,6 +63,15 @@ export interface Toast {
   body: string;
 }
 
+/** Progress of the trace playing in this chat, from the socket's `demo` frames. */
+export interface DemoProgress {
+  name: string;
+  status: 'playing' | 'finished';
+  /** Scripted messages posted so far, of `steps`. */
+  step: number;
+  steps: number;
+}
+
 export interface UserStore {
   config: Config | null;
   /** /api/config could not be fetched; boot retries on a timer. */
@@ -80,6 +89,13 @@ export interface UserStore {
   work: Work;
   /** The tools this chat's workers wrote, folded from the same events (a new chat starts empty). */
   toolbox: Toolbox;
+  /** The traces the server can play (GET /api/demos); empty when it has none. */
+  demos: DemoInfo[];
+  /** Name of the trace this chat plays, or null for a normal chat. A trace chat is locked: nobody can post. */
+  trace: string | null;
+  demo: DemoProgress | null;
+  /** The trace being started (the play request is in flight). */
+  starting: string | null;
   /** The Activity panel is open (kept in sessionStorage). */
   activityOpen: boolean;
   /** Which of the two right-hand panels was opened last; Escape closes that one first. */
@@ -99,12 +115,17 @@ export interface UserStore {
 
   boot: () => Promise<void>;
   ingest: (events: ChorusEvent[]) => void;
-  /** A transient socket frame: {"type":"typing","sender":"Alice","on":true|false} (no `on` means true). */
+  /**
+   * A transient socket frame: {"type":"typing","sender":"Alice","on":true|false} (no `on` means true),
+   * or {"type":"demo","name":"...","status":"playing"|"finished","step":3,"steps":7}.
+   */
   frame: (frame: Record<string, unknown>) => void;
   /** Post to the channel, or with `replyTo` into a thread (`broadcast`: also show it in the channel). */
   send: (text: string, opts?: { replyTo?: number | null; broadcast?: boolean }) => Promise<void>;
   setLevel: (level: CoworkerLevel) => Promise<void>;
   reset: () => Promise<void>;
+  /** Start a scripted trace: the server creates a chat and posts into it; the view switches to that chat. */
+  playDemo: (name: string) => Promise<void>;
   openThread: (root: number) => void;
   closeThread: () => void;
   toggleActivity: (open?: boolean) => void;
@@ -139,6 +160,8 @@ const emptyChat = () => ({
   thread: null as number | null,
   work: {} as Work,
   toolbox: emptyToolbox(),
+  trace: null as string | null,
+  demo: null as DemoProgress | null,
   typing: {} as Record<string, number>,
   toasts: [] as Toast[],
   jump: null as UserStore['jump'],
@@ -205,6 +228,27 @@ export const useUser = create<UserStore>((set, get) => {
     );
   }
 
+  /** Best effort: the server may already have forgotten the chat. */
+  async function discard(chatId: string | null) {
+    if (!chatId) return;
+    try {
+      await api.deleteChat(chatId);
+    } catch {
+      /* already gone, or an older server: the local wipe still happens */
+    }
+  }
+
+  /** Switch the view to an existing chat: a fresh fold and a new socket that replays it from the start. */
+  function attach(chatId: string, extra: Partial<UserStore> = {}) {
+    socket?.close();
+    socket = null;
+    const old = get().chatId;
+    if (old && old !== chatId) session.set(readKey(old), null);
+    session.set(CHAT_KEY, chatId);
+    set({ ...emptyChat(), chatId, read: loadRead(chatId), conn: 'idle', ...extra });
+    connect(chatId);
+  }
+
   /** Drop the current chat locally and create a new, empty one. */
   function fresh(): Promise<string | null> {
     creating ??= (async () => {
@@ -262,14 +306,17 @@ export const useUser = create<UserStore>((set, get) => {
       coworkersAvailable: available,
       level: available ? (isLevel(saved) ? saved : 'low') : 'off',
     });
+    void api.demos().then(
+      (r) => set({ demos: Array.isArray(r?.demos) ? r.demos : [] }),
+      () => undefined, // an older server: no traces to play
+    );
     const chatId = chatParam() ?? session.get(CHAT_KEY);
     if (!chatId) {
       await fresh();
       return;
     }
     // Reattach: the socket replays the backlog from since=0, or reports the chat gone.
-    set({ ...emptyChat(), chatId, read: loadRead(chatId) });
-    connect(chatId);
+    attach(chatId);
     if (available) {
       try {
         const info = await api.coworkers(chatId);
@@ -291,6 +338,8 @@ export const useUser = create<UserStore>((set, get) => {
     coworkersAvailable: false,
     level: 'off',
     names: [...PERSONAS],
+    demos: [],
+    starting: null,
     activityOpen: session.get(ACTIVITY_KEY) === '1',
     lastPanel: null,
     resetting: false,
@@ -324,10 +373,18 @@ export const useUser = create<UserStore>((set, get) => {
           }
         }
       }
-      if (state !== s.state) set({ state, ts, typing, work, toolbox });
+      // The first event of a trace chat names its trace: run_started with payload.scenario.
+      if (state !== s.state) set({ state, ts, typing, work, toolbox, trace: state.run?.scenario ?? s.trace });
     },
 
     frame(frame) {
+      if (frame.type === 'demo') {
+        if (typeof frame.name !== 'string') return;
+        const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0);
+        const demo: DemoProgress = { name: frame.name, status: frame.status === 'finished' ? 'finished' : 'playing', step: num(frame.step), steps: num(frame.steps) };
+        set({ demo, trace: get().trace ?? demo.name });
+        return;
+      }
       if (frame.type !== 'typing' || typeof frame.sender !== 'string' || frame.sender === ME) return;
       const typing = { ...get().typing };
       if (frame.on === false) {
@@ -344,7 +401,7 @@ export const useUser = create<UserStore>((set, get) => {
 
     async send(text, opts) {
       const body = text.trim();
-      if (!body) return;
+      if (!body || get().trace !== null) return; // a trace chat is locked
       const replyTo = opts?.replyTo ?? null;
       try {
         let chatId = get().chatId ?? (await fresh());
@@ -386,15 +443,30 @@ export const useUser = create<UserStore>((set, get) => {
       const chatId = get().chatId;
       socket?.close();
       socket = null;
-      if (chatId) {
-        try {
-          await api.deleteChat(chatId);
-        } catch {
-          /* already gone, or an older server: the local wipe still happens */
-        }
+      // A trace chat has co-workers off; the next chat goes back to the level the user chose.
+      if (get().trace !== null && get().coworkersAvailable) {
+        const saved = session.get(LEVEL_KEY);
+        set({ level: isLevel(saved) ? saved : 'low' });
       }
+      await discard(chatId);
       await fresh();
       set({ resetting: false });
+    },
+
+    async playDemo(name) {
+      if (get().starting !== null || get().resetting) return;
+      set({ starting: name });
+      try {
+        const { chat_id } = await api.playDemo(name);
+        const old = get().chatId;
+        attach(chat_id, { trace: name, error: null });
+        get().toggleActivity(true);
+        if (old !== chat_id) void discard(old);
+      } catch (e) {
+        fail(e);
+      } finally {
+        set({ starting: null });
+      }
     },
 
     openThread(root) {
@@ -472,5 +544,5 @@ export function resetUserStore(chatId: string | null = null) {
   booting = null;
   if (typingTimer) clearTimeout(typingTimer);
   typingTimer = null;
-  useUser.setState({ ...emptyChat(), chatId, activityOpen: session.get(ACTIVITY_KEY) === '1', lastPanel: null, config: null, serverDown: false, conn: 'idle', error: null, resetting: false });
+  useUser.setState({ ...emptyChat(), chatId, activityOpen: session.get(ACTIVITY_KEY) === '1', lastPanel: null, config: null, serverDown: false, conn: 'idle', error: null, resetting: false, demos: [], starting: null });
 }
