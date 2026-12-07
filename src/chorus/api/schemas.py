@@ -1,0 +1,75 @@
+"""Request and response bodies of the HTTP API (spec 7)."""
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Mode = Literal["mock", "live"]
+
+
+class _Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ConfigOut(BaseModel):
+    live_available: bool
+    live_detail: str
+    router_model: str
+    agent_model: str
+    defaults: dict[str, Any]
+
+
+class CreateChatIn(_Body):
+    mode: Mode = "mock"
+    overrides: dict[str, Any] | None = None
+
+
+class ChatOut(BaseModel):
+    chat_id: str
+
+
+class MessageIn(_Body):
+    sender: str = Field(min_length=1, max_length=64)
+    text: str = Field(min_length=1, max_length=4000)
+    reply_to: int | None = None
+
+
+class MessageOut(BaseModel):
+    seq: int
+    eid: int
+
+
+class EventsOut(BaseModel):
+    events: list[dict[str, Any]]
+
+
+class ScenarioOut(BaseModel):
+    name: str
+    description: str
+    people: list[str]
+    duration_s: float
+    live_ok: bool
+    serial_baseline_median_s: float | None
+    concurrent_median_s: float | None
+
+
+class RunIn(_Body):
+    mode: Mode = "mock"
+    speed: float | None = Field(default=None, gt=0, le=64)
+    serial: bool = False
+
+
+class TraceInfo(BaseModel):
+    name: str
+    scenario: str
+    tag: str
+    events: int
+    duration_s: float
+
+
+class TraceOut(BaseModel):
+    name: str
+    scenario: str
+    tag: str
+    events: list[dict[str, Any]]

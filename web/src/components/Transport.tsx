@@ -250,7 +250,12 @@ function ReplayControls() {
           step={0.01}
           value={Math.min(r.pos, total)}
           disabled={!loaded}
-          onChange={(e) => seekPos(Number(e.target.value))}
+          onChange={(e) => {
+            // A range input snaps to its step, so its largest value can fall just short of the
+            // trace's end: within one step of the end means the end.
+            const v = Number(e.target.value);
+            seekPos(v >= total - 0.0101 ? total : v);
+          }}
         />
       </div>
 

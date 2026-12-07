@@ -16,6 +16,11 @@ export default function MetricsBar() {
   const st = useStore(viewState);
   const scenario = useStore(viewScenario);
   const info = useStore((s) => s.scenarios.find((x) => x.name === viewScenario(s)));
+  // A mock run at speed N plays N times faster than the simulator's clock: show the simulated
+  // baselines on the run's own clock so they compare with the measured median beside them.
+  const speed = useStore((s) => (s.tab === 'live' && s.live.mode === 'mock' && s.live.chatId ? s.live.speed || 1 : 1));
+  const scaled = (v: number | null | undefined) => (v === null || v === undefined ? v : v / speed);
+  const atSpeed = speed !== 1 ? ` (at ${speed}x)` : '';
   const empty = st.count === 0;
   const share = shareWithoutModel(st);
   const m = (v: string, on = true): { value: string; tone?: 'muted' } => (empty || !on ? { value: '—', tone: 'muted' } : { value: v });
@@ -30,14 +35,14 @@ export default function MetricsBar() {
       <Metric
         id="serial"
         label="Scenario serial"
-        {...m(secs(info?.serial_baseline_median_s), !!info)}
-        title={scenario ? `Simulated median first reply for ${scenario} with one work slot` : undefined}
+        {...m(secs(scaled(info?.serial_baseline_median_s)), !!info)}
+        title={scenario ? `Simulated median first reply for ${scenario} with one work slot${atSpeed}` : undefined}
       />
       <Metric
         id="concurrent"
         label="concurrent"
-        {...m(secs(info?.concurrent_median_s), !!info)}
-        title={scenario ? `Simulated median first reply for ${scenario} with concurrent threads` : undefined}
+        {...m(secs(scaled(info?.concurrent_median_s)), !!info)}
+        title={scenario ? `Simulated median first reply for ${scenario} with concurrent threads${atSpeed}` : undefined}
       />
       {sep}
       <Metric

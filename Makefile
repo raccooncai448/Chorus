@@ -25,9 +25,19 @@ pytest:
 web-test:
 	cd web && npm test
 
-e2e:  ## build the web app, start the server in mock mode, run the Playwright smoke test
+e2e:  ## build the web app, start the server in mock mode on a free port, run the Playwright smoke test
 	cd web && npm run build
-	cd web && npx playwright test
+	@set -e; mkdir -p data; log=data/e2e-server.log; \
+	port=$${E2E_PORT:-$$($(UV) python -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')}; \
+	$(UV) chorus serve --mock --port $$port --db data/e2e.db --static web/dist > $$log 2>&1 & pid=$$!; \
+	trap 'kill $$pid 2>/dev/null; wait $$pid 2>/dev/null || true' EXIT INT TERM; \
+	i=0; until curl -sf http://127.0.0.1:$$port/api/config > /dev/null; do \
+	  i=$$((i + 1)); \
+	  if [ $$i -gt 100 ] || ! kill -0 $$pid 2>/dev/null; then echo "the server did not start:"; cat $$log; exit 1; fi; \
+	  sleep 0.2; \
+	done; \
+	echo "server up on :$$port (mock mode)"; \
+	(cd web && CHORUS_BASE_URL=http://127.0.0.1:$$port npx playwright test) || { echo "--- server log"; tail -40 $$log; exit 1; }
 
 fuzz:  ## fuzzer over seeds 0 to SEEDS-1; non-zero exit on any violation
 	$(UV) chorus fuzz --seeds $(SEEDS)
@@ -39,16 +49,16 @@ types:  ## JSON Schema of the events, then TypeScript types for the web app
 	$(UV) chorus export-schema | (cd web && npm run --silent types)
 
 dev:  ## backend on :8000 with reload, Vite on :5173 with a proxy to it
-	$(UV) chorus serve --reload --port $(PORT) & \
-	(cd web && npm run dev) ; kill %1
+	@$(UV) chorus serve --reload --port $(PORT) & pid=$$!; \
+	trap 'kill $$pid 2>/dev/null; wait $$pid 2>/dev/null || true' EXIT INT TERM; \
+	cd web && CHORUS_BACKEND=http://localhost:$(PORT) npm run dev
 
 demo:  ## build the web app and serve everything from :8000 with a fresh database
 	cd web && npm run build
-	rm -f data/chorus.db
 	$(UV) chorus serve --port $(PORT) --static web/dist
 
-record:  ## run a scenario on the server engine and write traces/<scenario>.<tag>.jsonl
-	$(UV) chorus record $(SCENARIO) --mode $(MODE) --tag $(TAG)
+record:  ## run a scenario on the server engine and write traces/<scenario>.<tag>.jsonl (SERIAL=1, SPEED=n optional)
+	$(UV) chorus record --scenario $(SCENARIO) --mode $(MODE) --tag $(TAG) $(if $(SERIAL),--serial) $(if $(SPEED),--speed $(SPEED))
 
 eval-router:  ## router evals against the real model; rewrites evals/results.md
 	$(UV) chorus eval-router

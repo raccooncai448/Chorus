@@ -284,3 +284,13 @@ def list_scenarios(directory: Path | None = None) -> list[str]:
 
 def load_all(directory: Path | None = None) -> list[Scenario]:
     return [load_scenario(n, directory) for n in list_scenarios(directory)]
+
+
+def __getattr__(name: str) -> Any:
+    """`chorus.scenarios.ScenarioPlayer` (spec 7) lives in chorus.player, which imports the
+    engine; it is resolved lazily so this module stays importable by the engine's parts."""
+    if name in ("ScenarioPlayer", "LiveKit"):
+        from chorus import player
+
+        return getattr(player, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

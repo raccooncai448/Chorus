@@ -1,0 +1,134 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`committed traces > agent_crash.mock.jsonl > folds to a settled, consistent final state 1`] = `
+{
+  "agents": 2,
+  "counts": {
+    "byMethod": {
+      "oracle": 1,
+    },
+    "classified": 1,
+    "corrections": 0,
+    "folds": 0,
+    "stale": 0,
+  },
+  "messages": 2,
+  "requests": [
+    "R1 v1 posted 1 answered",
+  ],
+}
+`;
+
+exports[`committed traces > burst.mock.jsonl > folds to a settled, consistent final state 1`] = `
+{
+  "agents": 8,
+  "counts": {
+    "byMethod": {
+      "oracle": 8,
+    },
+    "classified": 8,
+    "corrections": 0,
+    "folds": 0,
+    "stale": 0,
+  },
+  "messages": 16,
+  "requests": [
+    "R1 v1 posted 1 answered",
+    "R2 v2 posted 2 answered",
+    "R3 v3 posted 3 answered",
+    "R4 v4 posted 4 answered",
+    "R5 v5 posted 5 answered",
+    "R6 v6 posted 6 answered",
+    "R7 v7 posted 7 answered",
+    "R8 v8 posted 8 answered",
+  ],
+}
+`;
+
+exports[`committed traces > burst.serial.jsonl > folds to a settled, consistent final state 1`] = `
+{
+  "agents": 8,
+  "counts": {
+    "byMethod": {
+      "oracle": 8,
+    },
+    "classified": 8,
+    "corrections": 0,
+    "folds": 0,
+    "stale": 0,
+  },
+  "messages": 16,
+  "requests": [
+    "R1 v1 posted 1 answered",
+    "R2 v2 posted 2 answered",
+    "R3 v3 posted 3 answered",
+    "R4 v4 posted 4 answered",
+    "R5 v5 posted 5 answered",
+    "R6 v6 posted 6 answered",
+    "R7 v7 posted 7 answered",
+    "R8 v8 posted 8 answered",
+  ],
+}
+`;
+
+exports[`committed traces > stale_race.live.jsonl > folds to a settled, consistent final state 1`] = `
+{
+  "agents": 1,
+  "counts": {
+    "byMethod": {
+      "oracle": 2,
+    },
+    "classified": 2,
+    "corrections": 0,
+    "folds": 1,
+    "stale": 1,
+  },
+  "messages": 3,
+  "requests": [
+    "R1 v2 posted 2 answered",
+  ],
+}
+`;
+
+exports[`committed traces > worked_example.live.jsonl > folds to a settled, consistent final state 1`] = `
+{
+  "agents": 2,
+  "counts": {
+    "byMethod": {
+      "model": 4,
+      "rule": 3,
+    },
+    "classified": 7,
+    "corrections": 1,
+    "folds": 3,
+    "stale": 1,
+  },
+  "messages": 11,
+  "requests": [
+    "R1 v10 posted 10 answered",
+    "R2 v2 posted 2 answered",
+    "R3 v5 posted 5 answered",
+  ],
+}
+`;
+
+exports[`committed traces > worked_example.mock.jsonl > folds to a settled, consistent final state 1`] = `
+{
+  "agents": 2,
+  "counts": {
+    "byMethod": {
+      "oracle": 7,
+    },
+    "classified": 7,
+    "corrections": 1,
+    "folds": 3,
+    "stale": 1,
+  },
+  "messages": 11,
+  "requests": [
+    "R1 v10 posted 10 answered",
+    "R2 v2 posted 2 answered",
+    "R3 v6 posted 6 answered",
+  ],
+}
+`;
