@@ -39,8 +39,8 @@ from chorus.agents.toolbox import ALLOWED_IMPORTS
 log = logging.getLogger("chorus.sandbox")
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
-TIMEOUT_S = 20.0  # wall clock spent in the child (time waiting on market() in the parent is not counted)
-CPU_S = 10
+TIMEOUT_S = 3600.0  # wall clock spent in the child (time waiting on market() in the parent is not counted)
+CPU_S = 3600
 MEMORY_BYTES = 512 * 1024 * 1024
 MAX_RESULT_CHARS = 20_000
 MAX_LINE_BYTES = 256 * 1024  # one protocol line from the child; a longer one ends the run

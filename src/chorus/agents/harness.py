@@ -6,6 +6,7 @@ simulator tests the real control flow. The wake-up is only a signal; the board i
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from typing import TYPE_CHECKING, Any
 
 from chorus import events as ev
@@ -199,7 +200,22 @@ class Agent:
                 for c in action.calls:
                     is_delegate = c.name.strip().lower() == DELEGATE_TOOL
                     subs.append(sum(1 for s in subs if s is not None) + 1 if is_delegate else None)
-                results = await asyncio.gather(*(self.run_tool(req, c, s) for c, s in zip(action.calls, subs)))
+                results = await self.run_tools_preemptible(req, action.calls, subs)
+                if results is None:
+                    # Preempted: the request was amended or ended (or an earlier one in the thread
+                    # changed) while the tools ran. They were stopped; act on the change now.
+                    self.note_ended_requests()
+                    r = board.get(req.id)
+                    if r.status != "active":
+                        convo.close_open_tools("Stopped: this request ended.")
+                        return
+                    if self.earlier_unsettled(req):
+                        convo.close_open_tools("Stopped: an earlier request changed. Handle it first.")
+                        return
+                    convo.close_open_tools("Stopped before finishing: the request changed. Read the update and redo what is needed.")
+                    self.fold(req)
+                    steps_since_fold = 0
+                    continue
                 for c, res in zip(action.calls, results):
                     convo.add_tool_result(c.id, res.text, res.is_error)
             elif isinstance(action, Submit) and action.request_label != req.label:
@@ -252,6 +268,48 @@ class Agent:
             llm_permits=rt.llm_permits, emit=emit, now=rt.now, runner=rt.tool_runner, sub=sub,
         )
 
+    def _must_preempt(self, req: Request) -> bool:
+        r = self.rt.board.get(req.id)
+        return r.status != "active" or r.version > self.applied[req.id] or self.earlier_unsettled(req)
+
+    async def run_tools_preemptible(
+        self, req: Request, calls: list[ToolCall], subs: list[int | None]
+    ) -> list[ToolResult] | None:
+        """Run a step's tool calls together. If the request is amended or ends while they run, stop
+        them (a sandboxed tool's process is killed) and return None. With PREEMPT_TOOLS off, or when
+        nothing changes, this is a plain gather."""
+        work: asyncio.Future[list[ToolResult]] = asyncio.gather(*(self.run_tool(req, c, s) for c, s in zip(calls, subs)))
+        if not self.rt.settings.PREEMPT_TOOLS:
+            return list(await work)
+        try:
+            while True:
+                if self._must_preempt(req):
+                    break
+                self.wake.clear()  # the outer loop re-reads the board, so nothing is lost by clearing
+                if self._must_preempt(req):
+                    break
+                waker: asyncio.Future[Any] = asyncio.ensure_future(self.wake.wait())
+                try:
+                    await asyncio.wait({work, waker}, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    waker.cancel()
+                if work.done():
+                    return list(work.result())
+        except asyncio.CancelledError:
+            work.cancel()
+            raise
+        if work.done() and not work.cancelled() and work.exception() is None:
+            return list(work.result())  # finished in the same instant: keep the results
+        self._preempting = True
+        try:
+            work.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await work
+        finally:
+            self._preempting = False
+        self.wake.set()  # leave the wake for the outer loop
+        return None
+
     async def run_tool(self, req: Request, call: ToolCall, sub: int | None = None) -> ToolResult:
         """Dispatch `noop` here; everything else goes to the injected tool runner."""
         rt = self.rt
@@ -262,16 +320,29 @@ class Agent:
             )
         )
         t0 = rt.now()
-        if call.name == "noop":
-            await asyncio.sleep(float(call.args.get("seconds", 0.0)))  # not scaled by TOOL_LATENCY_SCALE
-            res = ToolResult("")
-        elif rt.tool_runner is None:
-            res = ToolResult(f"Unknown tool: {call.name}", True)
-        else:
-            try:
-                res = await call_runner(rt.tool_runner, call.name, call.args, rt.settings, self.tool_context(req, sub))
-            except Exception as e:  # noqa: BLE001 - a tool failure is a result the model can relay, not a crash
-                res = ToolResult(f"Tool error: {e!r}", True)
+        try:
+            if call.name == "noop":
+                await asyncio.sleep(float(call.args.get("seconds", 0.0)))  # not scaled by TOOL_LATENCY_SCALE
+                res = ToolResult("")
+            elif rt.tool_runner is None:
+                res = ToolResult(f"Unknown tool: {call.name}", True)
+            else:
+                try:
+                    res = await call_runner(rt.tool_runner, call.name, call.args, rt.settings, self.tool_context(req, sub))
+                except Exception as e:  # noqa: BLE001 - a tool failure is a result the model can relay, not a crash
+                    res = ToolResult(f"Tool error: {e!r}", True)
+        except asyncio.CancelledError:
+            if not getattr(self, "_preempting", False):
+                raise  # killed: the supervisor accounts for it
+            # Preempted mid-run: the call still gets its closing event.
+            self.store.emit(
+                ev.make(
+                    "tool_finished", self.actor, rt.chat_id,
+                    agent_id=self.id, request_id=req.id, tool=call.name,
+                    ms=round((rt.now() - t0) * 1000.0, 3), ok=False,
+                )
+            )
+            raise
         self.store.emit(
             ev.make(
                 "tool_finished", self.actor, rt.chat_id,

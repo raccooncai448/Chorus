@@ -22,7 +22,10 @@ class Settings(BaseSettings):
     KEEP_ALIVE_S: float = 120
     AGENT_CONTEXT_TOKEN_LIMIT: int = 60000
     MAX_STEPS: int = 12
-    REQUEST_DEADLINE_S: float = 120
+    REQUEST_DEADLINE_S: float = 3600
+    #: Stop a step's running tools the moment its request is amended or ends.
+    #: On for live chats; off by default so simulator and mock runs keep the spec's step-boundary timing.
+    PREEMPT_TOOLS: bool = False
     AGENT_RESTARTS: int = 2
     MAX_ACTIVE_THREADS_PER_CHAT: int = 8
     MAX_CONCURRENT_LLM: int = 4

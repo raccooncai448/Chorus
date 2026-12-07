@@ -400,6 +400,48 @@ def test_cancel_while_tool_calls_are_pending_closes_them():
     assert state.agents["A1"].phase == "idle"
 
 
+def test_preempt_an_amendment_stops_the_running_tool_and_is_folded_at_once():
+    async def amend_soon(rt):
+        await asyncio.sleep(0.5)
+        rt.post_message("Alice", "make it 30 days")
+
+    acts = [ToolCalls([ToolCall("t1", "noop", {"seconds": 3600.0})]), ToolCalls([ToolCall("t2", "noop", {"seconds": 1.0})])]
+    events, brains, state, _agent = canned_run(acts, overrides={"PREEMPT_TOOLS": True}, after=amend_soon)
+    # The hour-long call is stopped at 0.5 s, not waited for; the update follows its closing result.
+    assert brains[0].seen[1] == [
+        "Stopped before finishing: the request changed. Read the update and redo what is needed.",
+        "[R1, message 2, from Alice] make it 30 days",
+    ]
+    done = [(e.t, e.payload.tool, e.payload.ok) for e in events if e.type == "tool_finished"]
+    assert done[0] == (0.5, "noop", False)
+    assert state.requests["c:1"].emitted == 2 and all(e.t < 60 for e in events if e.type == "reply_posted")
+
+
+def test_preempt_a_cancel_stops_the_running_tool():
+    async def cancel_soon(rt):
+        await asyncio.sleep(0.5)
+        rt.router.apply(rt.post_message("Alice", "never mind"), Decision(Kind.CANCEL, "c:1", 1.0, "t", "oracle"))
+
+    acts = [ToolCalls([ToolCall("t1", "noop", {"seconds": 3600.0})])]
+    events, _brains, state, agent = canned_run(acts, overrides={"PREEMPT_TOOLS": True}, after=cancel_soon)
+    assert state.requests["c:1"].status == "cancelled"
+    assert [(e.t, e.payload.ok) for e in events if e.type == "tool_finished"] == [(0.5, False)]
+    agent.convo.flush()
+    agent.convo.validate()
+    assert agent.convo.messages[-1]["content"][0]["content"] == "Stopped: this request ended."
+    assert state.agents["A1"].phase == "idle"
+
+
+def test_preempt_a_follow_up_does_not_stop_the_running_tool():
+    async def follow_soon(rt):
+        await asyncio.sleep(0.5)
+        rt.router.apply(rt.post_message("Alice", "and for SOL"), Decision(Kind.FOLLOW_UP, "c:1", 1.0, "t", "oracle"))
+
+    acts = [ToolCalls([ToolCall("t1", "noop", {"seconds": 5.0})])]
+    events, _brains, _state, _agent = canned_run(acts, overrides={"PREEMPT_TOOLS": True}, after=follow_soon)
+    assert next((e.t, e.payload.ok) for e in events if e.type == "tool_finished") == (5.0, True)
+
+
 # ---- the tool context (ctx) and the shared toolbox ----
 
 

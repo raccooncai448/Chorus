@@ -243,8 +243,11 @@ def create_app(
             kwargs = srv.require_live().chat_kwargs()
         if body.coworkers != "off":
             srv.coworker_client()  # 409 before anything is created
+        overrides = body.overrides
+        if body.mode == "live":  # real tools can run long: stop them the moment the request changes
+            overrides = {"PREEMPT_TOOLS": True, **(body.overrides or {})}
         try:
-            rt = srv.engine.create_chat(overrides=body.overrides, mode=body.mode, **kwargs)
+            rt = srv.engine.create_chat(overrides=overrides, mode=body.mode, **kwargs)
         except ValueError as e:  # unknown or invalid settings
             raise HTTPException(400, _short(e)) from None
         srv.set_coworkers(rt, body.coworkers)
