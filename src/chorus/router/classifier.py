@@ -3,6 +3,7 @@ default (spec 5.2, 6.4). LLMClassifier lives in llm_classifier.py."""
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
@@ -128,10 +129,6 @@ def validate(d: Decision, msg: Message, cands: list[Request], state: ChatState, 
         return default_decision(
             msg, cands, None, f"{d.kind.value} target is not a candidate ({d.reason})", state
         )
-    if d.kind == Kind.NEW:
-        parent = state.messages.get(msg.reply_to) if msg.reply_to is not None else None
-        if not msg.mentions_agent and not (parent is not None and parent.is_agent):
-            return replace(d, kind=Kind.CHATTER, target=None, reason=f"NEW without @agent ({d.reason})")
     if d.kind == Kind.CANCEL:
         assert target is not None
         if target.status != "active" or target.requester != msg.sender:
@@ -154,6 +151,10 @@ def validate(d: Decision, msg: Message, cands: list[Request], state: ChatState, 
 # ---- mock classifiers (spec 6.4) ----
 
 
+# No model in mock mode: an unaddressed question that names something the agent can look up.
+_ASK_RE = re.compile(r"\b(btc|eth|sol|avax|doge|price|trading at|funding|open interest)\b", re.IGNORECASE)
+
+
 class HeuristicClassifier:
     """For typed messages in a mock chat, which have no scenario label."""
 
@@ -171,6 +172,8 @@ class HeuristicClassifier:
             return Decision(Kind.AMEND, t.id, 1.0, f"reply to {t.label}", "heuristic")
         if msg.mentions_agent:
             return Decision(Kind.NEW, None, 1.0, "mentions @agent", "heuristic")
+        if _ASK_RE.search(msg.text) and "?" in msg.text:
+            return Decision(Kind.NEW, None, 1.0, "an unaddressed market-data question", "heuristic")
         mine = senders_active_unsettled(self.state, msg.sender)
         if len(mine) == 1:
             return Decision(Kind.AMEND, mine[0].id, 1.0, f"sender's only open request {mine[0].label}", "heuristic")

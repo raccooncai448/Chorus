@@ -27,9 +27,8 @@ def classify(msg: Message, cands: list[Request], state: ChatState, settings: Set
     replied = resolve_reply_to(state, msg.reply_to)
     recent = _recent_active(state, msg.sender, now, settings.AMEND_WINDOW_S)
 
-    # R1: not addressed, not a reply to a request, and the sender has nothing recent of their own.
-    if not msg.mentions_agent and replied is None and not recent:
-        return Decision(Kind.CHATTER, None, 1.0, "R1: not addressed to the agent", "rule")
+    # (The spec's R1, "no @agent means chatter", is gone: a message can be for the agent without
+    # the mention, so every unaddressed message goes to the classifier.)
 
     # R2: an explicit cancel from the requester.
     if CANCEL_RE.search(msg.text):

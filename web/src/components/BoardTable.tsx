@@ -1,3 +1,4 @@
+import { MentionText } from './Mentions';
 import { Fragment, useState } from 'react';
 import type { BoardCell, UIState } from '../state/reducer';
 import { useNow, useStore, viewState } from '../state/store';
@@ -26,7 +27,7 @@ function Detail({ st, r }: { st: UIState; r: Request }) {
               {t.sender}
             </span>
             <span className="min-w-0 flex-1 text-ink-700">
-              {t.text}
+              <MentionText text={t.text} />
               {t.kind !== 'create' && <span className="ml-1.5 text-[0.76rem] text-ink-400">{t.kind === 'amend' ? 'amend' : 'dependency changed'}</span>}
             </span>
           </div>
@@ -43,7 +44,9 @@ function Detail({ st, r }: { st: UIState; r: Request }) {
               {m.reply_kind}
               {m.version !== null && <span className="ml-1 font-mono text-[0.76rem]">v{m.version}</span>}
             </span>
-            <span className={`min-w-0 flex-1 ${m.reply_kind === 'failure' ? 'text-red-700' : 'text-ink-700'}`}>{m.text}</span>
+            <span className={`min-w-0 flex-1 ${m.reply_kind === 'failure' ? 'text-red-700' : 'text-ink-700'}`}>
+              <MentionText text={m.text} />
+            </span>
           </div>
         ))}
       </div>

@@ -53,6 +53,10 @@ body {
   .btn-primary:disabled {
     @apply border-ink-200 bg-ink-200 text-white;
   }
+  /* A Slack-style mention chip: accent text on a light accent ground. */
+  .mention {
+    @apply rounded-[3px] bg-accent-50 px-[2px] font-medium not-italic text-accent-600;
+  }
   .tag {
     @apply inline-flex h-[1.25rem] items-center rounded px-1.5 font-mono text-[0.72rem] font-medium leading-none;
   }

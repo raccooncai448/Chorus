@@ -3,6 +3,7 @@ import { chatThreads, messageRequests } from '../state/reducer';
 import { badgeOf, isReplay, threadOpen, useStore, viewState } from '../state/store';
 import type { Message } from '../state/types.gen';
 import Composer from './Composer';
+import { MentionText } from './Mentions';
 import { personaColour, rel } from './ui';
 
 function ModeBadge() {
@@ -64,7 +65,7 @@ function Quote({ parent }: { parent: Message | undefined }) {
       <span className={`shrink-0 font-medium ${parent.is_agent ? 'text-accent-600' : ''}`} style={{ color: colour }}>
         {parent.is_agent ? 'Agent' : parent.sender}
       </span>
-      <span className="truncate">{parent.text}</span>
+      <span className="truncate"><MentionText text={parent.text} /></span>
     </div>
   );
 }
@@ -185,7 +186,9 @@ function Row({
             )}
           </div>
           {parent && <Quote parent={parent} />}
-          <div className={`whitespace-pre-wrap break-words text-[0.93rem] leading-[1.4] ${muted ? 'italic text-ink-500' : 'text-ink-800'}`}>{m.text}</div>
+          <div className={`whitespace-pre-wrap break-words text-[0.93rem] leading-[1.4] ${muted ? 'italic text-ink-500' : 'text-ink-800'}`}>
+            <MentionText text={m.text} />
+          </div>
         </div>
         {children}
       </div>

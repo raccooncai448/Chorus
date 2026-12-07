@@ -124,7 +124,7 @@ def test_rules_run_first_when_enabled():
         rt = engine.create_chat("c", mode="live", classifier_factory=lambda rt: clf)
         assert rt.rules_enabled
         rt.post_message("Alice", "@agent btc funding")  # R3
-        rt.post_message("Bob", "lol")  # R1
+        rt.post_message("Bob", "lol")  # no rule: the classifier (failing here) -> default CHATTER
         await asyncio.sleep(0.5)
         rt.post_message("Alice", "never mind", reply_to=1)  # R2
         await asyncio.sleep(0.5)
@@ -132,8 +132,9 @@ def test_rules_run_first_when_enabled():
 
     events, calls = with_engine(body)
     cls = [(e.payload.kind, e.payload.method, e.payload.reason[:2]) for e in events if e.type == "message_classified"]
-    assert cls == [("NEW", "rule", "R3"), ("CHATTER", "rule", "R1"), ("CANCEL", "rule", "R2")]
-    assert calls == 0
+    assert cls[0] == ("NEW", "rule", "R3") and cls[2] == ("CANCEL", "rule", "R2")
+    assert cls[1][:2] == ("CHATTER", "default")
+    assert calls == 1
 
 
 def test_router_worker_is_restarted_and_unrouted_messages_requeued():

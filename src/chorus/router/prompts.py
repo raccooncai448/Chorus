@@ -40,20 +40,31 @@ NEW only add work, and CHATTER does nothing.
 
 # The five kinds
 
-- NEW: a new, independent request addressed to @agent. target is null.
+- NEW: a new, independent request for the assistant, whether or not it mentions @agent. target is null.
 - AMEND: the message changes what the right answer to an existing request is. target is that request.
 - FOLLOW_UP: the message asks for a further deliverable that leans on an existing request, whose \
 own answer still stands. target is the request it leans on.
 - CANCEL: the person who made a request withdraws it. target is that request.
-- CHATTER: the message is not for @agent. target is null.
+- CHATTER: the message is not for the assistant. target is null.
 
 # How to decide: three questions, in order
 
-1. Is the message addressed to @agent, or is it about one of @agent's requests? If not, it is CHATTER.
+1. Is the message for the assistant, or about one of its requests? If not, it is CHATTER.
+   A mention of @agent together with an actual ask always means it is for the assistant. But \
+people often do not bother with the mention. A message with no mention is still for the assistant \
+when it asks for something the assistant does and no one else in the chat is being asked: a \
+question or instruction about market data it can look up (prices, funding rates, open interest: \
+"what's ETH trading at?", "can someone pull BTC funding for the week", "need SOL open interest"). \
+Treat such a message as NEW (or AMEND / FOLLOW_UP if it continues a candidate request). It is not \
+for the assistant when it is aimed at a named person ("Bob, what did you pay for SOL?"), asks for \
+an opinion, prediction or something personal that only people can answer ("think ETH pumps \
+tonight?", "anyone going to the meetup?"), or is a rhetorical question. When an unmentioned \
+message could be either, lower your confidence below 0.6.
    People talking to each other, reacting, joking or giving opinions is CHATTER, even when it names \
 an asset or a number ("SOL is going to zero lol", "funding looks spicy today") and even when it \
 quotes or teases the assistant ("@agent is slow today", "@agent you're fired"). A message is for \
-@agent when it asks for or changes work: it mentions @agent with an actual ask, it replies to a \
+the assistant when it asks for or changes work: it mentions @agent with an actual ask, it asks \
+the room for something the assistant does, it replies to a \
 message that belongs to a request, or it comes from someone with an open request and reads as a \
 continuation of what they asked.
    Someone who has no part in a request can only affect it by replying to it or by mentioning \
@@ -101,7 +112,8 @@ CHATTER too.
 The target must be one of the candidate labels. Prefer, in order: the request the message replies \
 to, if the reply-to hint names one; then the sender's own request that the message most plainly \
 continues; then the most recently active request it could refer to. If the message needs a target \
-and no candidate fits, it is NEW when it mentions @agent and CHATTER when it does not.
+and no candidate fits, it is NEW when it is an ask for the assistant (see question 1) and CHATTER \
+when it is not.
 
 # Replies
 

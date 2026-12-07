@@ -66,9 +66,9 @@ def test_resolve_reply_to_and_belongs_to():
 
 RULE_CASES = [
     # (name, sender, text, reply_to, now, expected kind or None, expected target label)
-    ("R1 unaddressed, no part in anything", "Dave", "lol just open the app", None, 10.0, Kind.CHATTER, None),
-    ("R1 cancelled requests do not count", "Carol", "anyway", None, 10.0, Kind.CHATTER, None),
-    ("R1 own request too old", "Alice", "what a day", None, 2.0 + 46.0, Kind.CHATTER, None),
+    ("no R1: unaddressed, no part in anything", "Dave", "lol just open the app", None, 10.0, None, None),
+    ("no R1: cancelled requests do not count", "Carol", "anyway", None, 10.0, None, None),
+    ("no R1: own request too old", "Alice", "what a day", None, 2.0 + 46.0, None, None),
     ("R1 blocked by a recent own request", "Alice", "make it 30 days", None, 10.0, None, None),
     ("R1 blocked by reply-to a request", "Dave", "include ETH too", 1, 10.0, None, None),
     ("R1 blocked by @agent (then R3)", "Dave", "@agent DOGE price?", None, 10.0, Kind.NEW, None),
@@ -136,12 +136,14 @@ def test_validation_target_must_be_a_candidate(kind, target):
     assert out.method == "default" and out.kind == Kind.CHATTER  # Dave has no part in anything
 
 
-def test_validation_new_needs_at_agent_or_reply_to_an_agent_reply():
+def test_validation_new_does_not_need_at_agent():
+    # A message can be for the agent without the mention: the classifier decides.
     t, *_ = world()
     out = validate(Decision(Kind.NEW, None, 0.9, "x", "model"), message(t, "Dave", "SOL price?"), cands(t), t.state, S)
-    assert out.kind == Kind.CHATTER and out.method == "model"
-    out = validate(Decision(Kind.NEW, None, 0.9, "x", "model"), message(t, "Dave", "SOL?", reply_to=1), cands(t), t.state, S)
-    assert out.kind == Kind.CHATTER  # a reply to a person's message is not enough
+    assert out.kind == Kind.NEW and out.method == "model"
+    # ... and an unsure, unaddressed NEW from someone with nothing open falls to CHATTER.
+    out = validate(Decision(Kind.NEW, None, 0.4, "x", "model"), message(t, "Dave", "SOL price?"), cands(t), t.state, S)
+    assert out.kind == Kind.CHATTER and out.method == "default"
 
 
 def test_validation_cancel_needs_the_requester():
