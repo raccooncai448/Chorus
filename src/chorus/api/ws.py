@@ -31,6 +31,7 @@ async def stream_chat(ws: WebSocket, engine: Engine, chat_id: str, since: int = 
     # Subscribe and read the backlog with no await in between: every event is in exactly one
     # of the two, so nothing is missed and nothing is sent twice.
     unsubscribe = engine.subscribe(queue.put_nowait, chat_id)
+    unsubscribe_frames = engine.subscribe_frames(queue.put_nowait, chat_id)
     backlog = engine.events(chat_id, since)
     reader = asyncio.get_running_loop().create_task(_drain(ws))
     last = since
@@ -48,6 +49,9 @@ async def stream_chat(ws: WebSocket, engine: Engine, chat_id: str, since: int = 
                 await ws.send_text(json.dumps({"type": "ping", "t": round(engine.now(), 3)}))
                 continue
             e = getter.result()
+            if isinstance(e, dict):  # a transient frame (typing): no eid, never replayed
+                await ws.send_text(json.dumps(e, separators=(",", ":")))
+                continue
             if e.eid > last:
                 last = e.eid
                 await ws.send_text(e.model_dump_json())
@@ -55,5 +59,6 @@ async def stream_chat(ws: WebSocket, engine: Engine, chat_id: str, since: int = 
         pass
     finally:
         unsubscribe()
+        unsubscribe_frames()
         reader.cancel()
         await asyncio.gather(reader, return_exceptions=True)

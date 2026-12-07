@@ -9,9 +9,12 @@ const PERSONA_COLOURS: Record<string, string> = {
   Dave: '#3f8496', // teal
 };
 const ORDER = Object.values(PERSONA_COLOURS);
+/** The person in the user view: a neutral slate, distinct from the four personas. */
+const USER_COLOUR = '#4f5d75';
 
 export function personaColour(name: string): string {
   if (PERSONA_COLOURS[name]) return PERSONA_COLOURS[name];
+  if (name === 'User') return USER_COLOUR;
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return ORDER[h % ORDER.length];

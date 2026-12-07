@@ -67,7 +67,7 @@ describe('composer mention autocomplete', () => {
     expect(screen.queryByTestId('mention-menu')).toBeNull();
     type(input, '@');
     expect(screen.getByTestId('mention-menu')).toBeTruthy();
-    expect(names()).toEqual(['agent', 'Alice', 'Bob', 'Carol', 'Dave']);
+    expect(names()).toEqual(['agent', 'Alice', 'Bob', 'Carol', 'Dave', 'User']);
     const first = screen.getAllByTestId('mention-option')[0];
     expect(first.getAttribute('aria-selected')).toBe('true');
     expect(first.textContent).toContain('assistant');
@@ -116,9 +116,9 @@ describe('composer mention autocomplete', () => {
     fireEvent.keyDown(input, { key: 'Tab' });
     expect(input.value).toBe('@Alice ');
     type(input, '@Alice @');
-    fireEvent.keyDown(input, { key: 'ArrowUp' }); // wraps to the last
+    fireEvent.keyDown(input, { key: 'ArrowUp' }); // wraps to the last (User)
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(input.value).toBe('@Alice @Dave ');
+    expect(input.value).toBe('@Alice @User ');
     type(input, '@Alice @Dave @');
     fireEvent.click(screen.getAllByTestId('mention-option').find((o) => o.getAttribute('data-name') === 'Carol')!);
     expect(input.value).toBe('@Alice @Dave @Carol ');

@@ -56,7 +56,9 @@ when it asks for something the assistant does and no one else in the chat is bei
 question or instruction about market data it can look up (prices, funding rates, open interest: \
 "what's ETH trading at?", "can someone pull BTC funding for the week", "need SOL open interest"). \
 Treat such a message as NEW (or AMEND / FOLLOW_UP if it continues a candidate request). It is not \
-for the assistant when it is aimed at a named person ("Bob, what did you pay for SOL?"), asks for \
+for the assistant when it is aimed at a named person ("Bob, what did you pay for SOL?", "@Bob what \
+are you watching?", "@User want me to size that for you?": an @mention of anyone other than @agent \
+addresses that person, and their conversation is CHATTER even when it is about prices or funding), asks for \
 an opinion, prediction or something personal that only people can answer ("think ETH pumps \
 tonight?", "anyone going to the meetup?"), or is a rhetorical question. When an unmentioned \
 message could be either, lower your confidence below 0.6.

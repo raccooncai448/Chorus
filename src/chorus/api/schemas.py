@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 Mode = Literal["mock", "live"]
+Activity = Literal["off", "low", "high"]
 
 
 class _Body(BaseModel):
@@ -17,12 +18,25 @@ class ConfigOut(BaseModel):
     live_detail: str
     router_model: str
     agent_model: str
+    coworkers_available: bool
+    coworker_model: str
     defaults: dict[str, Any]
 
 
 class CreateChatIn(_Body):
     mode: Mode = "mock"
     overrides: dict[str, Any] | None = None
+    coworkers: Activity = "off"
+
+
+class CoworkersIn(_Body):
+    activity: Activity
+
+
+class CoworkersOut(BaseModel):
+    activity: Activity
+    names: list[str]
+    available: bool
 
 
 class ChatOut(BaseModel):

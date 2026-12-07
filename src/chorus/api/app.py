@@ -25,6 +25,7 @@ from chorus import live as live_mod
 from chorus.api import schemas
 from chorus.api.ws import stream_chat
 from chorus.config import Settings, load_settings
+from chorus.coworkers import NAMES, CoworkerSim
 from chorus.engine import Engine
 from chorus.ingest import BadMessage
 from chorus.player import LiveKit, ScenarioPlayer
@@ -120,6 +121,29 @@ class Server:
             raise HTTPException(409, f"Live mode is unavailable: {self.live_status.detail}")
         return self.kit
 
+    @property
+    def coworkers_available(self) -> bool:
+        return self.kit is not None and self.live_status.available
+
+    def coworker_client(self) -> Any:
+        if self.kit is None or not self.live_status.available:
+            raise HTTPException(409, f"Simulated co-workers are unavailable: {self.live_status.detail}")
+        return self.kit.client
+
+    def set_coworkers(self, rt: Any, activity: str) -> None:
+        """Set a chat's co-worker level, creating its sim on first use. 409 if unavailable."""
+        if rt.coworkers is None:
+            if activity == "off":
+                return
+            rt.coworkers = CoworkerSim(rt, self.coworker_client(), rt.settings.COWORKER_MODEL)
+        elif activity != "off":
+            self.coworker_client()
+        rt.coworkers.set_activity(activity)
+
+    def coworkers_out(self, rt: Any) -> schemas.CoworkersOut:
+        activity = rt.coworkers.activity if rt.coworkers is not None else "off"
+        return schemas.CoworkersOut(activity=activity, names=list(NAMES), available=self.coworkers_available)
+
 
 def create_app(
     settings: Settings | None = None,
@@ -203,6 +227,8 @@ def create_app(
             live_detail=srv.live_status.detail,
             router_model=srv.settings.ROUTER_MODEL,
             agent_model=srv.settings.AGENT_MODEL,
+            coworkers_available=srv.coworkers_available,
+            coworker_model=srv.settings.COWORKER_MODEL,
             defaults=srv.settings.public(),
         )
 
@@ -212,11 +238,35 @@ def create_app(
         kwargs: dict[str, Any] = {}
         if body.mode == "live":
             kwargs = srv.require_live().chat_kwargs()
+        if body.coworkers != "off":
+            srv.coworker_client()  # 409 before anything is created
         try:
             rt = srv.engine.create_chat(overrides=body.overrides, mode=body.mode, **kwargs)
         except ValueError as e:  # unknown or invalid settings
             raise HTTPException(400, _short(e)) from None
+        srv.set_coworkers(rt, body.coworkers)
         return schemas.ChatOut(chat_id=rt.chat_id)
+
+    @app.delete("/api/chats/{chat_id}", status_code=204)
+    async def delete_chat(chat_id: str) -> Response:
+        """Reset: stop the chat's co-workers, router and agents. Its events stay in the database."""
+        srv = server()
+        chat(chat_id)
+        for p in srv.players:
+            if any(c.chat_id == chat_id for c in p.chats):
+                p.cancel()
+        await srv.engine.close_chat(chat_id)
+        return Response(status_code=204)
+
+    @app.get("/api/chats/{chat_id}/coworkers", response_model=schemas.CoworkersOut)
+    async def get_coworkers(chat_id: str) -> schemas.CoworkersOut:
+        return server().coworkers_out(chat(chat_id))
+
+    @app.put("/api/chats/{chat_id}/coworkers", response_model=schemas.CoworkersOut)
+    async def put_coworkers(chat_id: str, body: schemas.CoworkersIn) -> schemas.CoworkersOut:
+        srv, rt = server(), chat(chat_id)
+        srv.set_coworkers(rt, body.activity)
+        return srv.coworkers_out(rt)
 
     @app.post("/api/chats/{chat_id}/messages", status_code=201, response_model=schemas.MessageOut)
     async def post_message(chat_id: str, body: schemas.MessageIn) -> schemas.MessageOut:

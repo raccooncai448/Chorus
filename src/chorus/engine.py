@@ -82,6 +82,7 @@ class ChatRuntime:
         self.classifier: Classifier = classifier_factory(self)
         self.router_task: asyncio.Task[Any] | None = None
         self.watchdog_task: asyncio.Task[Any] | None = None
+        self.coworkers: Any | None = None  # a CoworkerSim, when the chat has simulated co-workers
 
     def now(self) -> float:
         return self.engine.clock.now()
@@ -125,6 +126,9 @@ class ChatRuntime:
     def tasks(self) -> list[asyncio.Task[Any]]:
         out = [t for t in (self.router_task, self.watchdog_task) if t is not None]
         out += [a.task for a in list(self.agents.values()) if a.task is not None]
+        sim_task = getattr(self.coworkers, "task", None)
+        if sim_task is not None:
+            out.append(sim_task)
         return out
 
     async def stop(self) -> None:
@@ -169,6 +173,7 @@ class Engine:
         self.store.clock = self.clock.now
         self.llm_permits = asyncio.Semaphore(self.settings.MAX_CONCURRENT_LLM)
         self.chats: dict[str, ChatRuntime] = {}
+        self._frame_subs: list[tuple[str, Callable[[dict[str, Any]], None]]] = []
         self._chat_counter = len(self.store.states)
 
     def now(self) -> float:
@@ -262,6 +267,31 @@ class Engine:
     def subscribe(self, callback: Callable[[Any], None], chat_id: str | None = None) -> Callable[[], None]:
         """Synchronous callback per committed event (e.g. queue.put_nowait). Returns unsubscribe."""
         return self.store.subscribe(callback, chat_id)
+
+    def subscribe_frames(self, callback: Callable[[dict[str, Any]], None], chat_id: str) -> Callable[[], None]:
+        """Transient frames for a chat's live viewers (e.g. typing). Never stored, no eid."""
+        entry = (chat_id, callback)
+        self._frame_subs.append(entry)
+
+        def unsubscribe() -> None:
+            if entry in self._frame_subs:
+                self._frame_subs.remove(entry)
+
+        return unsubscribe
+
+    def broadcast(self, chat_id: str, frame: dict[str, Any]) -> None:
+        for cid, callback in list(self._frame_subs):
+            if cid == chat_id:
+                callback(frame)
+
+    async def close_chat(self, chat_id: str) -> bool:
+        """Stop a chat for good: its co-worker sim, router, watchdog and agents are cancelled and
+        the chat is forgotten, so nothing more is posted or billed. Its events stay in the database."""
+        rt = self.chats.pop(chat_id, None)
+        if rt is None:
+            return False
+        await rt.stop()
+        return True
 
     def events(self, chat_id: str | None = None, since: int = 0) -> list[dict[str, Any]]:
         """Persisted events in wire format, eid > since."""

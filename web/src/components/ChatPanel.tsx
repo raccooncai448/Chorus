@@ -262,6 +262,14 @@ export default function ChatPanel() {
             </button>
           )}
           <ConnPill />
+          <a
+            href="/chat"
+            data-testid="user-view-link"
+            className="flex h-6 items-center whitespace-nowrap rounded px-2 text-[0.76rem] font-medium text-ink-500 hover:bg-ink-100 hover:text-ink-800"
+            title="Open the Slack-style chat without the system internals"
+          >
+            User view
+          </a>
           <ModeBadge />
         </div>
       </header>

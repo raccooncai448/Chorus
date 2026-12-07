@@ -150,3 +150,37 @@ body {
 .thread-bump {
   animation: thread-bump 1200ms ease-out;
 }
+
+/* ---- user view (/chat) ---- */
+/* Slack's unread-mention ground: pale yellow with a left accent. */
+.u-highlight {
+  background: #fdf5d7;
+  box-shadow: inset 3px 0 0 #e5ae2d;
+}
+.u-highlight:hover {
+  background: #fbf0c6;
+}
+@keyframes u-flash {
+  from {
+    background: #dfe4fb;
+  }
+  to {
+    background: transparent;
+  }
+}
+.u-flash {
+  animation: u-flash 1600ms ease-out;
+}
+@keyframes u-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.u-toast {
+  animation: u-toast-in 180ms ease-out;
+}

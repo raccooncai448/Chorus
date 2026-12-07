@@ -1,9 +1,17 @@
 // Slack-style mentions: the one tokenizer for `@agent` / `@<Persona>` and the chip that renders them.
 import { Fragment } from 'react';
 import { PERSONAS } from '../state/store';
+import { personaColour } from './ui';
 
-/** Everything that can be mentioned, in menu order: the agent first, then the personas. */
-export const MENTION_NAMES: readonly string[] = ['agent', ...PERSONAS];
+/** The person using the user view (`/chat`). */
+export const USER_NAME = 'User';
+
+/** Everything that can be mentioned, in menu order: the agent first, then the personas, then User. */
+export const MENTION_NAMES: readonly string[] = ['agent', ...PERSONAS, USER_NAME];
+
+/** Does this text @-mention `name` (a known mention name)? */
+export const mentionsName = (text: string, name: string) =>
+  tokenizeMentions(text).some((p) => p.kind === 'mention' && p.name === name);
 
 export type MentionPart = { kind: 'text'; text: string } | { kind: 'mention'; text: string; name: string };
 
@@ -53,4 +61,61 @@ export function mentionTokenAt(text: string, caret: number): { start: number; qu
 }
 
 /** Names whose start matches the query, case-insensitively, in menu order. */
-export const matchMentions = (query: string) => MENTION_NAMES.filter((n) => n.toLowerCase().startsWith(query.toLowerCase()));
+export const matchMentions = (query: string, names: readonly string[] = MENTION_NAMES) =>
+  names.filter((n) => n.toLowerCase().startsWith(query.toLowerCase()));
+
+/** The autocomplete list shown above a composer while an `@token` is being typed. */
+export function MentionMenu({
+  options,
+  active,
+  onHover,
+  onPick,
+}: {
+  options: readonly string[];
+  active: number;
+  onHover: (i: number) => void;
+  onPick: (name: string) => void;
+}) {
+  return (
+    <ul
+      data-testid="mention-menu"
+      role="listbox"
+      aria-label="Mention"
+      className="absolute bottom-full left-0 z-30 mb-1.5 w-60 overflow-hidden rounded-lg border border-ink-200 bg-white py-1 shadow-lg"
+    >
+      {options.map((name, i) => {
+        const isAgent = name === 'agent';
+        const on = i === active;
+        return (
+          <li
+            key={name}
+            role="option"
+            aria-selected={on}
+            data-testid="mention-option"
+            data-name={name}
+            data-active={on || undefined}
+            className={`flex h-8 cursor-pointer items-center gap-2 px-2.5 text-[0.87rem] ${on ? 'bg-accent-600 text-white' : 'text-ink-800'}`}
+            onMouseDown={(e) => e.preventDefault() /* keep the input focused */}
+            onMouseEnter={() => onHover(i)}
+            onClick={() => onPick(name)}
+          >
+            {isAgent ? (
+              <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-[0.6rem] font-semibold ${on ? 'bg-white text-accent-700' : 'bg-accent-600 text-white'}`}>
+                Ag
+              </span>
+            ) : (
+              <span
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[0.66rem] font-semibold text-white ${on ? 'ring-1 ring-white/70' : ''}`}
+                style={{ background: personaColour(name) }}
+              >
+                {name.slice(0, 1)}
+              </span>
+            )}
+            <span className="font-medium">{name}</span>
+            {isAgent && <span className={`ml-auto text-[0.76rem] ${on ? 'text-accent-100' : 'text-ink-400'}`}>assistant</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

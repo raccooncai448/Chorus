@@ -1,0 +1,268 @@
+// The user view: pure logic (grouping, unread derivation, title) and a render test.
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { matchMentions, MENTION_NAMES, mentionsName } from '../components/Mentions';
+import { chatThreads, initialState, reduce, type UIState } from '../state/reducer';
+import type { ChorusEvent, Message, Request } from '../state/types.gen';
+import { attention, clock, groupRows, threadUnread, titleFor, toastText, typingLine, unreadOf } from './logic';
+import { resetUserStore, useUser } from './store';
+import UserApp from './UserApp';
+
+const CHAT = 'c1';
+const T0 = Date.parse('2026-01-05T10:42:00');
+let eid = 0;
+
+function msg(seq: number, sender: string, text: string, extra: Partial<Message> = {}): Message {
+  return {
+    chat_id: CHAT,
+    seq,
+    sender,
+    is_agent: sender === 'agent',
+    text,
+    reply_to: null,
+    mentions_agent: /@agent/.test(text),
+    request_id: null,
+    version: null,
+    reply_kind: null,
+    t: seq,
+    ...extra,
+  };
+}
+/** A `message_logged` event `min` minutes after T0. */
+function logged(m: Message, min = 0): ChorusEvent {
+  return { eid: ++eid, chat_id: CHAT, t: min * 60, ts: new Date(T0 + min * 60000).toISOString(), actor: 'chat', type: 'message_logged', payload: { message: m } } as ChorusEvent;
+}
+function requestBy(id: string, requester: string, origin: number): ChorusEvent {
+  const request = { id, label: 'R1', chat_id: CHAT, thread_id: id, origin_seq: origin, requester, turns: [], status: 'active', settled: false, version: 1 } as unknown as Request;
+  return { eid: ++eid, chat_id: CHAT, t: 0, ts: new Date(T0).toISOString(), actor: 'router', type: 'request_created', payload: { request } } as ChorusEvent;
+}
+const fold = (events: ChorusEvent[]): UIState => events.reduce(reduce, initialState());
+
+/** User asks, the agent answers in the thread, Bob mentions User, Alice chats twice. */
+function story(): ChorusEvent[] {
+  return [
+    logged(msg(1, 'User', '@agent what is the BTC price?'), 0),
+    requestBy('q1', 'User', 1),
+    logged(msg(2, 'agent', 'BTC is at 97,120.', { request_id: 'q1', reply_to: 1, reply_kind: 'answer' }), 1),
+    logged(msg(3, 'Bob', 'hey @User, did you see funding on SOL?'), 2),
+    logged(msg(4, 'Alice', 'morning all'), 3),
+    logged(msg(5, 'Alice', 'coffee first'), 4),
+    logged(msg(6, 'Alice', 'back now'), 20),
+  ];
+}
+
+beforeEach(() => {
+  eid = 0;
+});
+
+describe('mention names', () => {
+  it('knows User, and a view can list only the names it wants', () => {
+    expect(MENTION_NAMES).toContain('User');
+    expect(mentionsName('ping @user please', 'User')).toBe(true);
+    expect(mentionsName('the user said', 'User')).toBe(false);
+    expect(matchMentions('', ['agent', 'Alice', 'Bob'])).toEqual(['agent', 'Alice', 'Bob']);
+    expect(matchMentions('u', ['agent', 'Alice'])).toEqual([]);
+  });
+});
+
+describe('grouping', () => {
+  it('collapses consecutive messages from one sender within a few minutes', () => {
+    const events = story();
+    const st = fold(events);
+    const ts: Record<number, number> = {};
+    for (const e of events) if (e.type === 'message_logged') ts[e.payload.message.seq] = Date.parse(e.ts);
+    const threads = chatThreads(st);
+    expect(threads.main).toEqual([1, 3, 4, 5, 6]);
+    expect(threads.replies).toEqual({ 1: [2] });
+    const rows = groupRows(st, threads, (s) => ts[s]);
+    // 5 joins 4 (one minute apart); 6 is sixteen minutes later and gets its own header.
+    expect(rows).toEqual([
+      { seq: 1, head: true },
+      { seq: 3, head: true },
+      { seq: 4, head: true },
+      { seq: 5, head: false },
+      { seq: 6, head: true },
+    ]);
+  });
+
+  it('a message with a reply thread ends its group', () => {
+    const st = fold([
+      logged(msg(1, 'User', '@agent price of ETH?'), 0),
+      logged(msg(2, 'agent', 'ETH is at 3,410.', { reply_to: 1, reply_kind: 'answer' }), 0),
+      logged(msg(3, 'User', 'thanks'), 1),
+    ]);
+    expect(groupRows(st, chatThreads(st), (s) => s * 1000).map((r) => r.head)).toEqual([true, true]);
+  });
+});
+
+describe('attention and unread', () => {
+  it('flags @User mentions and agent replies to requests User made, and nothing else', () => {
+    const st = fold([
+      ...story(),
+      logged(msg(7, 'Carol', '@agent SOL open interest?'), 21),
+      requestBy('q2', 'Carol', 7),
+      logged(msg(8, 'agent', 'SOL OI is 2.1B.', { request_id: 'q2', reply_to: 7, reply_kind: 'answer' }), 22),
+      logged(msg(9, 'User', 'note to self: @User'), 23),
+    ]);
+    const items = attention(st, chatThreads(st));
+    expect(items).toEqual([
+      { seq: 2, kind: 'reply', host: 1 },
+      { seq: 3, kind: 'mention', host: null },
+    ]);
+    expect(threadUnread(unreadOf(items, {}))).toEqual({ 1: 1 });
+    expect(unreadOf(items, { 2: true })).toEqual([{ seq: 3, kind: 'mention', host: null }]);
+    expect(threadUnread(unreadOf(items, { 2: true }))).toEqual({});
+  });
+
+  it('does not flag a cancel acknowledgement', () => {
+    const st = fold([
+      logged(msg(1, 'User', '@agent price of ETH?'), 0),
+      logged(msg(2, 'agent', 'Cancelled.', { reply_to: 1, reply_kind: 'cancel_ack' }), 0),
+    ]);
+    expect(attention(st, chatThreads(st))).toEqual([]);
+  });
+
+  it('words the title, toast and typing line', () => {
+    expect(titleFor(2, true)).toBe('(2) Chorus');
+    expect(titleFor(2, false)).toBe('Chorus');
+    expect(titleFor(0, true)).toBe('Chorus');
+    expect(clock(T0)).toBe('10:42 AM');
+    expect(toastText(msg(3, 'Bob', 'hey @User\nsecond line'), 'mention')).toEqual({ title: 'Bob mentioned you', body: 'hey @User' });
+    expect(toastText(msg(2, 'agent', 'BTC is at 97,120.'), 'reply').title).toBe('agent replied to you');
+    expect(typingLine([])).toBe('');
+    expect(typingLine(['Alice'])).toBe('Alice is typing…');
+    expect(typingLine(['Alice', 'Bob'])).toBe('Alice and Bob are typing…');
+  });
+});
+
+vi.mock('../api', async (orig) => {
+  const real = await orig<typeof import('../api')>();
+  class FakeSocket {
+    constructor(_id: string, _since: number, _onEvent: unknown, onStatus: (s: string) => void) {
+      onStatus('open');
+    }
+    close() {}
+  }
+  return {
+    ...real,
+    ChatSocket: FakeSocket,
+    api: {
+      ...real.api,
+      config: vi.fn(async () => ({ live_available: false, coworkers_available: true, router_model: '', agent_model: '', defaults: {} })),
+      createUserChat: vi.fn(async () => ({ chat_id: 'c1' })),
+      postMessage: vi.fn(async () => ({ seq: 1, eid: 1 })),
+      setCoworkers: vi.fn(async (_id: string, activity: string) => ({ activity, names: ['Alice', 'Bob', 'Carol', 'Dave'], available: true })),
+      deleteChat: vi.fn(async () => undefined),
+    },
+  };
+});
+
+describe('user view', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    resetUserStore();
+  });
+
+  const mount = async () => {
+    render(<UserApp />);
+    await waitFor(() => expect(useUser.getState().chatId).toBe('c1'));
+  };
+
+  it('shows only the chat, with the intro, the banner and the co-workers at the default level', async () => {
+    await mount();
+    expect(screen.getByTestId('user-intro').textContent).toContain('This is the very beginning of #trading-desk');
+    expect(screen.getByTestId('user-banner-mock').textContent).toBe('Running in mock mode: scripted replies');
+    expect(screen.getByPlaceholderText('Message #trading-desk')).toBeTruthy();
+    expect(screen.getAllByTestId('user-member').map((m) => m.getAttribute('data-name'))).toEqual(['User', 'agent', 'Alice', 'Bob', 'Carol', 'Dave']);
+    expect(screen.getByTestId('user-member-count').textContent).toContain('6 members');
+    expect(screen.getByTestId('system-view-link').getAttribute('href')).toBe('/');
+    for (const id of ['system-column', 'timeline', 'drawer', 'transport', 'chat-panel']) expect(screen.queryByTestId(id)).toBeNull();
+  });
+
+  it('threads the agent reply with an unread cue and highlights a co-worker mention of @User', async () => {
+    await mount();
+    act(() => useUser.getState().ingest(story()));
+
+    const rows = screen.getAllByTestId('user-msg');
+    expect(rows.map((r) => r.getAttribute('data-seq'))).toEqual(['1', '3', '4', '5', '6']);
+    expect(rows[0].getAttribute('data-sender')).toBe('User');
+    expect(within(rows[0]).getByTestId('user-msg-time').textContent).toBe('10:42 AM');
+    // Alice's second message tucks under her first: no header of its own.
+    expect(rows[3].getAttribute('data-head')).toBeNull();
+    expect(within(rows[3]).queryByTestId('user-msg-time')).toBeNull();
+
+    // The agent's answer is in a collapsed thread, flagged as new.
+    const toggle = screen.getByTestId('user-thread-toggle');
+    expect(toggle.getAttribute('data-unread')).toBe('1');
+    expect(toggle.textContent).toContain('1 new reply');
+    expect(within(toggle).getByTestId('user-unread-dot')).toBeTruthy();
+    expect(screen.queryByTestId('user-thread')).toBeNull();
+
+    // Bob's message mentions @User: yellow highlight, mention drawn as a chip.
+    expect(rows[1].getAttribute('data-highlight')).toBe('true');
+    expect(rows[1].className).toContain('u-highlight');
+    expect(within(rows[1]).getByTestId('mention').textContent).toBe('@User');
+    expect(rows[2].getAttribute('data-highlight')).toBeNull();
+
+    // Expanding shows the reply as "agent" with the APP badge, highlighted while unread.
+    fireEvent.click(toggle);
+    const reply = within(screen.getByTestId('user-thread')).getByTestId('user-msg');
+    expect(reply.getAttribute('data-sender')).toBe('agent');
+    expect(reply.textContent).toContain('APP');
+    expect(reply.textContent).toContain('BTC is at 97,120.');
+    expect(reply.textContent).not.toContain('R1');
+    expect(reply.getAttribute('data-highlight')).toBe('true');
+
+    // Once read, the cues go.
+    act(() => useUser.getState().markRead([2, 3]));
+    expect(screen.getByTestId('user-thread-toggle').getAttribute('data-unread')).toBeNull();
+    expect(screen.getByTestId('user-thread-toggle').textContent).toContain('1 reply');
+    expect(screen.queryAllByTestId('user-msg').some((r) => r.getAttribute('data-highlight'))).toBe(false);
+  });
+
+  it('replies in thread through the chip, and offers agent then co-workers (never User) to mention', async () => {
+    const { api } = await import('../api');
+    await mount();
+    act(() => useUser.getState().ingest(story()));
+    fireEvent.click(within(screen.getAllByTestId('user-msg')[1]).getByTestId('user-reply-action'));
+    expect(screen.getByTestId('user-reply-chip').textContent).toContain('Replying to');
+    expect(screen.getByTestId('user-reply-chip').textContent).toContain('Bob');
+
+    const input = screen.getByTestId('user-composer-input') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '@', selectionStart: 1 } });
+    expect(screen.getAllByTestId('mention-option').map((o) => o.getAttribute('data-name'))).toEqual(['agent', 'Alice', 'Bob', 'Carol', 'Dave']);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('@agent ');
+
+    fireEvent.change(input, { target: { value: '@agent on it', selectionStart: 12 } });
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
+    expect(api.postMessage).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(api.postMessage).toHaveBeenCalledWith('c1', 'User', '@agent on it', 3));
+    expect(input.value).toBe('');
+    expect(screen.queryByTestId('user-reply-chip')).toBeNull();
+  });
+
+  it('switches co-workers off and resets after an inline confirmation', async () => {
+    const { api } = await import('../api');
+    await mount();
+    fireEvent.click(screen.getByTestId('coworkers-button'));
+    const pop = screen.getByTestId('coworkers-popover');
+    expect(within(pop).getAllByRole('radio').map((r) => r.textContent)).toEqual([
+      'OffJust you and agent.',
+      'LowOnly speak when you @ them.',
+      'HighA busy desk, chatting and working on their own things.',
+    ]);
+    fireEvent.click(screen.getByTestId('coworkers-off'));
+    await waitFor(() => expect(screen.getAllByTestId('user-member')).toHaveLength(2));
+    expect(api.setCoworkers).toHaveBeenCalledWith('c1', 'off');
+
+    act(() => useUser.getState().ingest(story()));
+    fireEvent.click(screen.getByTestId('reset-button'));
+    expect(api.deleteChat).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('reset-yes'));
+    await waitFor(() => expect(api.deleteChat).toHaveBeenCalledWith('c1'));
+    await waitFor(() => expect(screen.queryAllByTestId('user-msg')).toHaveLength(0));
+    expect(api.createUserChat).toHaveBeenLastCalledWith('mock', 'off');
+  });
+});

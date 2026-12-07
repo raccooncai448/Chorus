@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str | None = None
     ROUTER_MODEL: str = "claude-haiku-5-5"
     AGENT_MODEL: str = "claude-sonnet-5-5"
+    COWORKER_MODEL: str = "claude-haiku-5-5"
     ROUTER_TIMEOUT_S: float = 8
     ROUTER_MIN_CONFIDENCE: float = 0.6
     AMEND_WINDOW_S: float = 45

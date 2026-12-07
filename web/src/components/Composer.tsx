@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { PERSONAS, useStore, viewState } from '../state/store';
-import { matchMentions, mentionTokenAt, MentionText } from './Mentions';
+import { matchMentions, MentionMenu, mentionTokenAt, MentionText } from './Mentions';
 import { clip, personaColour } from './ui';
 
 export default function Composer() {
@@ -117,48 +117,7 @@ export default function Composer() {
           @agent
         </button>
         <div className="relative min-w-0 flex-1">
-          {menuOpen && (
-            <ul
-              data-testid="mention-menu"
-              role="listbox"
-              aria-label="Mention"
-              className="absolute bottom-full left-0 z-30 mb-1.5 w-60 overflow-hidden rounded-lg border border-ink-200 bg-white py-1 shadow-lg"
-            >
-              {options.map((name, i) => {
-                const isAgent = name === 'agent';
-                const on = i === activeIdx;
-                return (
-                  <li
-                    key={name}
-                    role="option"
-                    aria-selected={on}
-                    data-testid="mention-option"
-                    data-name={name}
-                    data-active={on || undefined}
-                    className={`flex h-8 cursor-pointer items-center gap-2 px-2.5 text-[0.87rem] ${on ? 'bg-accent-600 text-white' : 'text-ink-800'}`}
-                    onMouseDown={(e) => e.preventDefault() /* keep the input focused */}
-                    onMouseEnter={() => setActive(i)}
-                    onClick={() => accept(name)}
-                  >
-                    {isAgent ? (
-                      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-[0.6rem] font-semibold ${on ? 'bg-white text-accent-700' : 'bg-accent-600 text-white'}`}>
-                        Ag
-                      </span>
-                    ) : (
-                      <span
-                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[0.66rem] font-semibold text-white ${on ? 'ring-1 ring-white/70' : ''}`}
-                        style={{ background: personaColour(name) }}
-                      >
-                        {name.slice(0, 1)}
-                      </span>
-                    )}
-                    <span className="font-medium">{name}</span>
-                    {isAgent && <span className={`ml-auto text-[0.76rem] ${on ? 'text-accent-100' : 'text-ink-400'}`}>assistant</span>}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          {menuOpen && <MentionMenu options={options} active={activeIdx} onHover={setActive} onPick={accept} />}
           <input
             ref={input}
             data-testid="composer-input"

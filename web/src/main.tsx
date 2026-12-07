@@ -1,11 +1,15 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import UserApp from './user/UserApp';
 import './index.css';
+
+/** One SPA, two views: `/chat` is the user view, everything else the system view. */
+export const isUserView = (pathname: string) => /^\/chat(\/|$)/.test(pathname);
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    {isUserView(location.pathname) ? <UserApp /> : <App />}
   </React.StrictMode>,
 );
 
