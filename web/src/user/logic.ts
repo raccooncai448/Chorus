@@ -1,6 +1,6 @@
 // Pure logic for the user view (`/chat`): who gets a row header, what counts as
 // "for you", what is still unread, and what the tab title says.
-import { mentionsName, USER_NAME } from '../components/Mentions';
+import { ASSISTANT_NAME, mentionsName, USER_NAME } from '../components/Mentions';
 import type { ChatThreads, UIState } from '../state/reducer';
 import type { Message } from '../state/types.gen';
 
@@ -92,17 +92,27 @@ export const firstLine = (text: string, max = 90) => {
 
 /** What the toast for an attention item says. */
 export function toastText(m: Message, kind: Attention['kind']): { title: string; body: string } {
-  const who = m.is_agent ? 'agent' : m.sender;
+  const who = m.is_agent ? ASSISTANT_NAME : m.sender;
   return { title: kind === 'mention' ? `${who} mentioned you` : `${who} replied to you`, body: firstLine(m.text) };
 }
 
 export const replyCount = (n: number) => (n === 1 ? '1 reply' : `${n} replies`);
 export const newReplyCount = (n: number) => (n === 1 ? '1 new reply' : `${n} new replies`);
 
-/** "Alice is typing…", "Alice and Bob are typing…", "Several people are typing…". */
+/**
+ * Slack's typing line: "Alice is typing…", "Alice and Bob are typing…",
+ * "Alice, Bob and Chorus are typing…"; four or more are "Several people are typing…".
+ */
 export function typingLine(names: string[]): string {
   if (names.length === 0) return '';
   if (names.length === 1) return `${names[0]} is typing…`;
   if (names.length === 2) return `${names[0]} and ${names[1]} are typing…`;
+  if (names.length === 3) return `${names[0]}, ${names[1]} and ${names[2]} are typing…`;
   return 'Several people are typing…';
+}
+
+/** Who the typing line names: co-workers in the order they started, the assistant last. */
+export function typists(typing: Record<string, number>, assistantWorking: boolean): string[] {
+  const names = Object.keys(typing).filter((n) => n !== ASSISTANT_NAME);
+  return assistantWorking ? [...names, ASSISTANT_NAME] : names;
 }

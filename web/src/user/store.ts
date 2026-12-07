@@ -8,7 +8,7 @@ import type { ChorusEvent } from '../state/types.gen';
 import { ME } from './logic';
 
 export const LEVELS: { id: CoworkerLevel; name: string; help: string }[] = [
-  { id: 'off', name: 'Off', help: 'Just you and agent.' },
+  { id: 'off', name: 'Off', help: 'Just you and Chorus.' },
   { id: 'low', name: 'Low', help: 'Only speak when you @ them.' },
   { id: 'high', name: 'High', help: 'A busy desk, chatting and working on their own things.' },
 ];
@@ -17,7 +17,8 @@ const isLevel = (v: unknown): v is CoworkerLevel => LEVELS.some((l) => l.id === 
 const CHAT_KEY = 'chorus.user.chat';
 const LEVEL_KEY = 'chorus.user.coworkers';
 const readKey = (chatId: string) => `chorus.user.read.${chatId}`;
-const TYPING_MS = 3000;
+/** Safety net: a typing line whose off frame got lost ends by itself after this long. */
+export const TYPING_MS = 60_000;
 const RETRY_MS = 3000;
 export const TOAST_MS = 4000;
 
@@ -65,7 +66,7 @@ export interface UserStore {
   coworkersAvailable: boolean;
   level: CoworkerLevel;
   names: string[];
-  /** Sender -> wall-clock ms at which their "is typing" line expires. */
+  /** Sender -> wall-clock ms at which their "is typing" line expires, in the order they started. */
   typing: Record<string, number>;
   toasts: Toast[];
   /** A request to scroll to a message (toast click); `n` makes repeats distinct. */
@@ -77,6 +78,8 @@ export interface UserStore {
 
   boot: () => Promise<void>;
   ingest: (events: ChorusEvent[]) => void;
+  /** A transient socket frame: {"type":"typing","sender":"Alice","on":true|false} (no `on` means true). */
+  frame: (frame: Record<string, unknown>) => void;
   send: (text: string) => Promise<void>;
   setLevel: (level: CoworkerLevel) => Promise<void>;
   reset: () => Promise<void>;
@@ -149,13 +152,14 @@ export const useUser = create<UserStore>((set, get) => {
         }, 16);
       },
       (status) => {
-        if (get().chatId === chatId) set({ conn: status === 'closed' ? 'idle' : status });
+        if (get().chatId !== chatId) return;
+        set({ conn: status === 'closed' ? 'idle' : status });
+        // Off frames sent while the socket was down are lost: nobody is typing until told again.
+        if (status !== 'open' && Object.keys(get().typing).length) set({ typing: {} });
       },
       {
         onFrame: (frame) => {
-          if (get().chatId !== chatId || frame.type !== 'typing' || typeof frame.sender !== 'string' || frame.sender === ME) return;
-          set({ typing: { ...get().typing, [frame.sender]: Date.now() + TYPING_MS } });
-          typingTimer ??= setTimeout(pruneTyping, TYPING_MS);
+          if (get().chatId === chatId) get().frame(frame);
         },
         // The server forgot this chat (restart, or deleted elsewhere): start over.
         onGone: () => {
@@ -281,6 +285,21 @@ export const useUser = create<UserStore>((set, get) => {
       if (state !== s.state) set({ state, ts, typing });
     },
 
+    frame(frame) {
+      if (frame.type !== 'typing' || typeof frame.sender !== 'string' || frame.sender === ME) return;
+      const typing = { ...get().typing };
+      if (frame.on === false) {
+        if (typing[frame.sender] === undefined) return;
+        delete typing[frame.sender];
+        set({ typing });
+        return;
+      }
+      // Assigning to an existing key keeps its place, so a repeated on-frame does not reorder the line.
+      typing[frame.sender] = Date.now() + TYPING_MS;
+      set({ typing });
+      typingTimer ??= setTimeout(pruneTyping, TYPING_MS);
+    },
+
     async send(text) {
       const body = text.trim();
       if (!body) return;
@@ -381,5 +400,7 @@ export function resetUserStore(chatId: string | null = null) {
   socket?.close();
   socket = null;
   booting = null;
+  if (typingTimer) clearTimeout(typingTimer);
+  typingTimer = null;
   useUser.setState({ ...emptyChat(), chatId, config: null, serverDown: false, conn: 'idle', error: null, resetting: false });
 }

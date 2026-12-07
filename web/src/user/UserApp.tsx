@@ -1,9 +1,10 @@
-// The user view (`/chat`): a Slack-style chat with the agent and, optionally,
+// The user view (`/chat`): a Slack-style chat with Chorus (the assistant) and, optionally,
 // simulated co-workers. It shows the conversation only, none of the internals.
 import { useEffect, useRef, useState } from 'react';
 import { inFlight } from '../state/reducer';
 import { AppBadge, Avatar } from './bits';
-import { ME, typingLine } from './logic';
+import { ASSISTANT_NAME } from '../components/Mentions';
+import { ME, typingLine, typists } from './logic';
 import MessageList from './MessageList';
 import { LEVELS, TOAST_MS, useUser, type Toast } from './store';
 import UserComposer, { CHANNEL } from './UserComposer';
@@ -51,7 +52,7 @@ function Sidebar() {
         <h3 className="px-2 pb-1 pt-5 text-[13px] font-medium text-white/45">Direct messages</h3>
         <ul className="space-y-px" data-testid="user-members">
           <Member name={ME} you />
-          <Member name="agent" isAgent />
+          <Member name={ASSISTANT_NAME} isAgent />
           {coworkersOn && names.map((n) => <Member key={n} name={n} />)}
         </ul>
       </nav>
@@ -244,11 +245,20 @@ function Banners() {
 
 function TypingLine() {
   const typing = useUser((s) => s.typing);
+  // Chorus is "typing" from the moment the router opens or re-opens a request (request_created,
+  // request_amended, request_restarted) until none is active and unsettled: answered, cancelled or failed.
   const working = useUser((s) => inFlight(s.state) > 0);
-  const names = [...(working ? ['agent'] : []), ...Object.keys(typing)];
+  const names = typists(typing, working);
   return (
-    <div className="h-6 shrink-0 truncate px-6 text-[12px] leading-6 text-ink-500" data-testid="user-typing" aria-live="polite">
-      {typingLine(names)}
+    <div className="flex h-6 shrink-0 items-center gap-1.5 px-6 text-[12px] leading-6 text-ink-500" data-testid="user-typing" aria-live="polite">
+      {names.length > 0 && (
+        <span className="u-typing-dots" data-testid="user-typing-dots" aria-hidden>
+          <span />
+          <span />
+          <span />
+        </span>
+      )}
+      <span className="min-w-0 truncate">{typingLine(names)}</span>
     </div>
   );
 }

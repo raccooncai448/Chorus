@@ -1,7 +1,7 @@
 // The channel's message list: Slack-style rows, inline reply threads, unread
 // highlights, the "New messages" pill, and the decision of when to toast.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { MentionText } from '../components/Mentions';
+import { ASSISTANT_NAME, MentionText } from '../components/Mentions';
 import { chatThreads } from '../state/reducer';
 import type { Message } from '../state/types.gen';
 import { AppBadge, Avatar, displayName, ThreadIcon } from './bits';
@@ -154,7 +154,9 @@ function ThreadToggle({
       onClick={onToggle}
       className="group/thread -ml-1.5 mt-1 flex h-8 max-w-full items-center gap-2 rounded-lg border border-transparent pl-1.5 pr-2.5 text-left hover:border-ink-200 hover:bg-white"
     >
-      <Avatar name="agent" isAgent size={22} />
+      <span className="flex shrink-0" title={`${ASSISTANT_NAME} replied`}>
+        <Avatar name={ASSISTANT_NAME} isAgent size={22} />
+      </span>
       {unread > 0 && <span data-testid="user-unread-dot" className="h-2 w-2 shrink-0 rounded-full bg-accent-500" />}
       <span className={`shrink-0 text-[13px] text-accent-600 group-hover/thread:underline ${unread > 0 ? 'font-bold' : 'font-semibold'}`}>
         {unread > 0 && unread === count ? newReplyCount(unread) : replyCount(count)}
@@ -171,7 +173,7 @@ function ThreadToggle({
   );
 }
 
-const SUGGESTIONS = ['@agent what is the BTC price?', '@agent compare funding rates for ETH and SOL', '@agent open interest for DOGE'];
+const SUGGESTIONS = ['@Chorus what is the BTC price?', '@Chorus compare funding rates for ETH and SOL', '@Chorus open interest for DOGE'];
 
 function Intro({ empty }: { empty: boolean }) {
   const suggest = useUser((s) => s.suggest);
@@ -180,8 +182,8 @@ function Intro({ empty }: { empty: boolean }) {
       <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-ink-100 text-[24px] font-semibold text-ink-500">#</div>
       <h2 className="mt-3 text-[22px] font-bold leading-7 tracking-tight text-ink-900">This is the very beginning of #{CHANNEL}</h2>
       <p className="mt-1 max-w-[640px] text-[15px] leading-[22px] text-ink-600">
-        Ask <span className="mention">@agent</span> for prices, funding rates and open interest for BTC, ETH, SOL, AVAX and DOGE. Mention{' '}
-        <span className="mention">@agent</span> or just ask.
+        Ask <span className="mention">@Chorus</span> for prices, funding rates and open interest for BTC, ETH, SOL, AVAX and DOGE. Mention{' '}
+        <span className="mention">@Chorus</span> or just ask.
       </p>
       {empty && (
         <div className="mt-4 flex flex-wrap gap-2">

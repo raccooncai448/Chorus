@@ -108,7 +108,7 @@ export type SocketStatus = 'connecting' | 'open' | 'reconnecting' | 'closed';
 const UNKNOWN_CHAT = 4404;
 
 export interface SocketExtras {
-  /** A JSON frame that is not an event (no eid), e.g. {"type":"typing","sender":"Alice"}. */
+  /** A JSON frame that is not an event (no eid), e.g. {"type":"typing","sender":"Alice","on":true}. */
   onFrame?: (frame: Record<string, unknown>) => void;
   /** The server does not know this chat; the socket has stopped reconnecting. */
   onGone?: () => void;

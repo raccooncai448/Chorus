@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from chorus.config import sim_settings
+from chorus.ingest import mentions_assistant
 from chorus.router import rules
 from chorus.router.classifier import (
     Decision,
@@ -38,7 +39,7 @@ def world():
 def message(t: Trace, sender: str, text: str, reply_to: int | None = None) -> Message:
     return Message(
         chat_id="c", seq=t.state.next_seq, sender=sender, text=text, reply_to=reply_to,
-        mentions_agent="@agent" in text.lower(),
+        mentions_agent=mentions_assistant(text),
     )
 
 
@@ -60,6 +61,20 @@ def test_resolve_reply_to_and_belongs_to():
     assert resolve_reply_to(st, 5) is None and resolve_reply_to(st, None) is None and resolve_reply_to(st, 99) is None
     assert belongs_to(st.requests[r1], "Alice") and belongs_to(st.requests[r1], "Dave")
     assert not belongs_to(st.requests[r1], "Bob")
+
+
+def test_assistant_mentions_chorus_and_the_legacy_agent_alias():
+    for text in ("@Chorus what's ETH at?", "hey @chorus, price?", "(@CHORUS)", "@agent DOGE?", "ok @Agent: go", "ask @Chorus's view"):
+        assert mentions_assistant(text), text
+    for text in ("chorus is slow", "the agent is slow", "a@agent.com", "me@chorus.io", "@agents", "@choruses", "@@agent", "@@Chorus", "@Bob"):
+        assert not mentions_assistant(text), text
+    t, _r1, _r2, _r3 = world()
+    for text in ("@Chorus DOGE price?", "@agent DOGE price?"):
+        m = message(t, "Dave", text)
+        assert m.mentions_agent
+        d = rules.classify(m, cands(t), t.state, S, 10.0)
+        assert d is not None and d.kind == Kind.NEW  # R3
+        assert HeuristicClassifier(t.state).decide(message(t, "Dave", text.replace("DOGE price?", "hello"))).kind == Kind.NEW
 
 
 # ---- rules ----

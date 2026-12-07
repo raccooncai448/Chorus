@@ -14,6 +14,12 @@ When the loop calls the model:
 - at 'high', a message from a person or from the agent also queues an open call (anyone, or nobody),
   and an idle timer of 8 to 20 s does the same.
 At most BUDGET co-worker messages are posted after the last message from a real person.
+
+"Is typing": the sim broadcasts transient WebSocket frames {"type": "typing", "sender": name,
+"on": true|false}. A persona a real person addressed is shown typing from the moment the message
+is picked up (before the delay and the model call) until their message is posted, or until it is
+settled that they will not speak. In an open or idle call the speaker is known only when the model
+returns, so on:true goes out then, TYPING_S before the message.
 """
 from __future__ import annotations
 
@@ -26,7 +32,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from chorus.ingest import BadMessage
+from chorus.ingest import ASSISTANT_NAME, BadMessage
 from chorus.state import ChatState, Message
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -57,6 +63,12 @@ BACKOFF_MAX_S = 60.0
 MAX_ATTEMPTS = 3
 
 MENTION_RE = re.compile(r"@(" + "|".join(NAMES) + r")\b", re.IGNORECASE)
+# A real person addressing a co-worker by name without the @: the name is the first word, or
+# follows a short opener, and is followed by a space, comma or colon ("Alice please work on this",
+# "alice, can you...", "hey Bob ..."). Deliberately narrow: "Bob's numbers" and "ask Alice" do not count.
+LEADING_NAME_RE = re.compile(
+    r"^\s*(?:(?:hey|hi|yo|ok|thanks)[\s,]+)?(" + "|".join(NAMES) + r")(?=[\s,:])", re.IGNORECASE
+)
 
 LEVEL_NOTES = {
     "low": (
@@ -66,7 +78,7 @@ LEVEL_NOTES = {
     ),
     "high": (
         "A busy desk channel. Everyone is working on their own things and talking about it: they ask "
-        "@agent for the market data their work needs, react to the answers, sometimes change an ask "
+        "@Chorus for the market data their work needs, react to the answers, sometimes change an ask "
         'right after making it ("actually make it 30 days", "add ETH too"), ask a follow-up, and talk to '
         "each other and to @User. Most turns somebody has something to say, but not the same person "
         "every time and not about the same topic for long."
@@ -76,9 +88,10 @@ LEVEL_NOTES = {
 SYSTEM_PROMPT = (
     """\
 You write the messages of four co-workers in the group chat of a crypto trading desk. The chat has \
-one real person, whose name is User, and an AI assistant called @agent that looks up market data \
+one real person, whose name is User, and an AI assistant named Chorus that looks up market data \
 (spot prices, funding rates and open interest for BTC, ETH, SOL, AVAX and DOGE) and answers requests \
-in the chat. You never write as User and never as the agent.
+in the chat. It is addressed as @Chorus (@agent is an accepted alias for it, but the co-workers \
+write @Chorus). You never write as User and never as Chorus.
 
 # The co-workers
 
@@ -111,18 +124,18 @@ Casual, mostly lowercase, light punctuation. No markdown, no lists, no headings,
 emoji is rare), no sign-offs, no explaining why they want something.
 - Spread the talk around: when the last co-worker messages all came from one person, the next one \
 comes from somebody else with their own concern, unless that person was addressed.
-- To ask the assistant for something, write @agent in the message ("@agent what's SOL funding over \
+- To ask the assistant for something, write @Chorus in the message ("@Chorus what's SOL funding over \
 the last week?"). To address a person, write @Name: @Alice, @Bob, @Carol, @Dave or @User.
 - Never answer a market-data question yourself. Prices, funding and open interest come from \
-@agent: a co-worker who wants a number asks @agent, and nobody quotes a figure that is not already \
-in the transcript. If User asks the room for data, leave it to the agent.
-- A co-worker can have opinions, plans, worries and jokes, can react to an answer from the agent \
-("thanks, higher than i thought"), and can correct or extend their own ask while the agent is \
+@Chorus: a co-worker who wants a number asks @Chorus, and nobody quotes a figure that is not already \
+in the transcript. If User asks the room for data, leave it to Chorus.
+- A co-worker can have opinions, plans, worries and jokes, can react to an answer from Chorus \
+("thanks, higher than i thought"), and can correct or extend their own ask while Chorus is \
 working on it.
 - Do not repeat what was just said, do not have a co-worker answer their own question, and do not \
 pile on: if two co-workers have just reacted to something, a third stays out.
 - Set reply_to to the seq of the message being answered when the message is a direct reply to it \
-(an amendment to your own ask replies to that ask; a reaction to an agent answer replies to the \
+(an amendment to your own ask replies to that ask; a reaction to an answer from Chorus replies to the \
 answer); otherwise null.
 - When action is "pass", set sender to any allowed name, text to "" and reply_to to null."""
 )
@@ -137,6 +150,11 @@ class Plan:
     must_speak: bool = False
     trigger_seq: int | None = None
     attempts: int = 0
+
+    @property
+    def announced(self) -> bool:
+        """The speaker is known and must speak, so they show as typing while the plan is pending."""
+        return self.kind == "addressed" and self.must_speak
 
 
 @dataclass(frozen=True)
@@ -172,10 +190,21 @@ def mentioned_names(text: str) -> list[str]:
     return out
 
 
+def leading_name(text: str) -> str | None:
+    """The persona a text starts by addressing without an @: 'hey bob, lunch?' -> 'Bob'."""
+    m = LEADING_NAME_RE.match(text)
+    return {n.lower(): n for n in NAMES}[m.group(1).lower()] if m else None
+
+
 def addressed_names(msg: Message, state: ChatState) -> list[str]:
-    """The co-workers a message is addressed to: @mentions, then the author of the message it
-    replies to. The sender is never addressed by their own message."""
+    """The co-workers a message is addressed to: @mentions, then (from a real person only) a name
+    the message starts with, then the author of the message it replies to. The sender is never
+    addressed by their own message."""
     out = [] if msg.is_agent else mentioned_names(msg.text)
+    if is_person(msg):
+        lead = leading_name(msg.text)
+        if lead is not None and lead not in out:
+            out.append(lead)
     if msg.reply_to is not None:
         parent = state.messages.get(msg.reply_to)
         if parent is not None and not parent.is_agent and is_coworker(parent.sender) and parent.sender not in out:
@@ -234,7 +263,7 @@ def render_transcript(state: ChatState, limit: int = TRANSCRIPT_LIMIT) -> str:
     lines = []
     for seq in sorted(state.messages)[-limit:]:
         m = state.messages[seq]
-        who = "agent" if m.is_agent else m.sender
+        who = ASSISTANT_NAME if m.is_agent else m.sender
         reply = f" (reply to {m.reply_to})" if m.reply_to is not None else ""
         lines.append(f"[{m.seq}] {who}{reply}: {_clip(m.text, TEXT_CHARS)}")
     return "\n".join(lines) if lines else "(the chat is empty)"
@@ -265,7 +294,7 @@ def render_turn(state: ChatState, plan: Plan, level: str, now: float) -> str:
     else:
         facts.append(
             "The chat has been quiet for a moment. One co-worker may start or continue something of their own "
-            "(an ask to @agent for their work, a remark to a colleague), or nobody (pass)."
+            "(an ask to @Chorus for their work, a remark to a colleague), or nobody (pass)."
         )
     parts.append("<turn>\n" + "\n".join(facts) + "\n</turn>")
     parts.append("Call the speak tool once.")
@@ -315,6 +344,9 @@ class CoworkerSim:
         self._cursor = 0
         self._next_idle: float | None = None
         self._unsubscribe: Any = None
+        self._typing: set[str] = set()  # personas the clients currently show as typing
+        self._current: Plan | None = None  # the plan being worked on (popped from the queue)
+        self._scan_due = False
 
     # ---- control ----
 
@@ -329,6 +361,8 @@ class CoworkerSim:
             return
         if level == "low":
             self._plans = deque(p for p in self._plans if p.kind == "addressed")
+            if self._current is not None and not self._valid(self._current):
+                self._settle_typing()  # an open call in flight will post nothing
         if self.task is None or self.task.done():
             self._cursor = self.rt.state.next_seq - 1  # history is context, not a trigger
             self._plans.clear()
@@ -342,6 +376,9 @@ class CoworkerSim:
             self._unsubscribe = None
         if self.task is not None and not self.task.done():
             self.task.cancel()
+        self._current = None
+        self._plans.clear()
+        self._settle_typing()
 
     async def stop(self) -> None:
         self.activity = "off"
@@ -357,6 +394,35 @@ class CoworkerSim:
         """Store subscriber: must stay cheap and must not emit."""
         if e.type in ("message_logged", "reply_posted"):
             self._wake.set()
+            if e.type == "message_logged" and not self._scan_due:
+                # Pick the message up at once, even while a model call is in flight, so an
+                # addressed persona shows as typing right away. Deferred: a subscriber stays cheap.
+                self._scan_due = True
+                asyncio.get_running_loop().call_soon(self._scan_soon)
+
+    def _scan_soon(self) -> None:
+        self._scan_due = False
+        if not self._stopped() and self.running:
+            self._scan()
+
+    # ---- "is typing" ----
+
+    def _typing_frame(self, name: str, on: bool) -> None:
+        if on:
+            self._typing.add(name)
+        else:
+            self._typing.discard(name)
+        self.rt.engine.broadcast(self.rt.chat_id, {"type": "typing", "sender": name, "on": on})
+
+    def _pending_typists(self) -> set[str]:
+        plans = [*self._plans, *([self._current] if self._current is not None else [])]
+        return {p.speakers[0] for p in plans if p.announced}
+
+    def _settle_typing(self) -> None:
+        """Send on:false for everyone shown typing who has no pending plan that makes them speak."""
+        keep = self._pending_typists()
+        for name in sorted(self._typing - keep):
+            self._typing_frame(name, False)
 
     # ---- the loop ----
 
@@ -380,6 +446,8 @@ class CoworkerSim:
                         p for p in self._plans if not (p.kind == "addressed" and p.speakers == plan.speakers)
                     )
                 self._plans.append(plan)
+                if plan.announced and plan.speakers[0] not in self._typing:
+                    self._typing_frame(plan.speakers[0], True)
         self._cursor = state.next_seq - 1
 
     def _idle_delay(self) -> float | None:
@@ -403,6 +471,7 @@ class CoworkerSim:
                 plan: Plan | None = None
                 if exhausted:
                     self._plans.clear()  # quiet until a real person speaks
+                    self._settle_typing()
                 elif self._plans:
                     plan = self._plans.popleft()
                 elif self.activity in IDLE_S and self._next_idle is not None and now >= self._next_idle:
@@ -414,16 +483,27 @@ class CoworkerSim:
                     with contextlib.suppress(TimeoutError):
                         await asyncio.wait_for(self._wake.wait(), timeout)
                     continue
-                if plan.kind != "idle" and plan.attempts == 0:
-                    await asyncio.sleep(self.rng.uniform(*REPLY_DELAY_S))  # a person takes a moment to react
-                if self._stopped() or not self._valid(plan):
-                    continue
-                await self._turn(plan)
-                self._next_idle = None
+                self._current = plan
+                try:
+                    if plan.kind != "idle" and plan.attempts == 0:
+                        await asyncio.sleep(self.rng.uniform(*REPLY_DELAY_S))  # a person takes a moment to react
+                    if self._stopped() or not self._valid(plan):
+                        continue
+                    await self._turn(plan)
+                    self._next_idle = None
+                finally:
+                    # Whatever happened to the plan (posted, passed, dropped, failed for good),
+                    # nobody stays shown as typing without a pending plan of their own.
+                    self._current = None
+                    self._settle_typing()
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("co-worker sim for %s stopped on an unexpected error", self.rt.chat_id)
+        finally:
+            self._current = None
+            self._plans.clear()
+            self._settle_typing()
 
     async def _turn(self, plan: Plan) -> None:
         """One model call and, if somebody speaks, one posted message."""
@@ -442,20 +522,29 @@ class CoworkerSim:
             plan.attempts += 1
             if plan.kind == "addressed" and plan.attempts < MAX_ATTEMPTS:
                 self._plans.appendleft(plan)
+            self._current = None
+            self._settle_typing()  # given up on: the persona stops typing before the pause, not after
             await asyncio.sleep(backoff)
             return
         self.failures = 0
         if line is None or self._stopped() or not self._valid(plan):
             return
-        self.rt.engine.broadcast(self.rt.chat_id, {"type": "typing", "sender": line.sender})
-        await asyncio.sleep(TYPING_S)
-        if self._stopped() or messages_since_person(self.rt.state) >= BUDGET:
+        if not plan.announced:
+            # The speaker is known only now: show them typing for a moment before the message.
+            self._typing_frame(line.sender, True)
+            await asyncio.sleep(TYPING_S)
+        if self._stopped() or messages_since_person(self.rt.state) >= BUDGET or not self._valid(plan):
             return
         reply_to = line.reply_to if line.reply_to in self.rt.state.messages else None
         try:
             self.rt.engine.post_message(self.rt.chat_id, line.sender, line.text, reply_to)
         except (BadMessage, KeyError):  # the chat was closed under us, or the message is unusable
             log.warning("a co-worker message for %s was not accepted", self.rt.chat_id)
+            return
+        # The message itself ends the typing line on the clients; the off frame is for safety.
+        # If a newer message already has this persona due to speak again, they keep typing.
+        self._current = None
+        self._typing_frame(line.sender, line.sender in self._pending_typists())
 
     def request_params(self, plan: Plan) -> dict[str, Any]:
         tool = speak_tool(plan)

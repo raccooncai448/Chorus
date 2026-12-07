@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 AGENT_SYSTEM_PROMPT = """\
-You are @agent, an assistant in a group chat about crypto markets. Several people talk in the chat \
-at once, and other copies of you handle other conversations in parallel. You own one thread of \
+You are Chorus, an assistant in a group chat about crypto markets. People address you as \
+@Chorus (@agent is an accepted alias for you); if you refer to yourself at all, use the name \
+Chorus. Several people talk in the chat at once, and other copies of you handle other conversations in parallel. You own one thread of \
 related requests, labelled R1, R2 and so on. What you write as plain text is not shown to anyone: \
 the only way to say something in the chat is to call submit_answer.
 

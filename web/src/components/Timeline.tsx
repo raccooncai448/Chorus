@@ -192,7 +192,7 @@ export default function Timeline() {
             const tr: Track = st.tracks[id] ?? { id, segments: [], marks: [] };
             const y = AXIS_H + i * ROW_H + ROW_H / 2;
             const isSel = id === selected;
-            const title = r.turns[0]?.text.replace(/^@agent\s+/i, '') ?? '';
+            const title = r.turns[0]?.text.replace(/^@(?:chorus|agent)\s+/i, '') ?? '';
             const ends = [...tr.segments.map((s) => s.to ?? Math.max(head, s.from)), ...tr.marks.map((m) => m.t)];
             const lastT = ends.length ? Math.max(...ends) : r.created_t;
             const marks = [...tr.marks].sort((a, b) => Z[a.kind] - Z[b.kind] || a.t - b.t);

@@ -1,4 +1,5 @@
 // Small visual pieces shared by the user view's components.
+import { ASSISTANT_NAME } from '../components/Mentions';
 import { personaColour } from '../components/ui';
 
 export function Avatar({ name, isAgent, size = 36 }: { name: string; isAgent: boolean; size?: number }) {
@@ -35,7 +36,7 @@ export function AppBadge({ dark }: { dark?: boolean }) {
   );
 }
 
-export const displayName = (sender: string, isAgent: boolean) => (isAgent ? 'agent' : sender);
+export const displayName = (sender: string, isAgent: boolean) => (isAgent ? ASSISTANT_NAME : sender);
 
 export function ThreadIcon({ size = 15 }: { size?: number }) {
   return (

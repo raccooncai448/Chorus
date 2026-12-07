@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from chorus import events as ev
+from chorus.ingest import mentions_assistant
 from chorus.scenarios import Scenario, parse_scenario
 from chorus.state import AgentInfo, ChatState, Message, Request, Turn, apply
 
@@ -38,7 +39,7 @@ class Trace:
     def msg(self, sender: str, text: str, reply_to: int | None = None) -> Message:
         m = Message(
             chat_id=self.chat_id, seq=self.state.next_seq, sender=sender, text=text, reply_to=reply_to,
-            mentions_agent="@agent" in text.lower(),
+            mentions_agent=mentions_assistant(text),
         )
         self.add("message_logged", "ingest", message=m)
         return m

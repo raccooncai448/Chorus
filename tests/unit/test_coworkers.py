@@ -13,7 +13,7 @@ from chorus import coworkers as cw
 from chorus import live as live_mod
 from chorus.api.app import create_app
 from chorus.config import sim_settings
-from chorus.coworkers import CoworkerSim, addressed_names, mentioned_names, plans_for
+from chorus.coworkers import CoworkerSim, addressed_names, leading_name, mentioned_names, plans_for
 from chorus.player import LiveKit
 from tests.helpers import Trace, with_engine
 
@@ -76,6 +76,7 @@ def start(engine: Any, client: StubClient, level: str) -> tuple[Any, CoworkerSim
 def test_addressed_name_extraction():
     assert mentioned_names("@bob and @Carol, also @BOB again; not bob, not @bobby, not @agent or @User") == ["Bob", "Carol"]
     assert mentioned_names("morning all") == []
+    assert mentioned_names("@Chorus and @agent, ask @dave") == ["Dave"]  # the assistant is not a co-worker
     tr = Trace()
     m1 = tr.msg("Bob", "funding looks rich")
     m2 = tr.msg("User", "why?", reply_to=m1.seq)
@@ -86,6 +87,38 @@ def test_addressed_name_extraction():
     assert addressed_names(m3, tr.state) == ["Alice", "Bob"]
     assert addressed_names(m4, tr.state) == ["Dave"]  # nobody addresses themselves
     assert addressed_names(m5, tr.state) == []
+
+
+def test_leading_name_addresses_a_coworker_without_the_at_sign():
+    for text, want in [
+        ("Alice please work on this", "Alice"),
+        ("alice, can you check funding?", "Alice"),
+        ("hey Bob what are you watching", "Bob"),
+        ("Hi, carol: the note?", "Carol"),
+        ("  thanks dave, got it", "Dave"),
+        ("ok Bob: go", "Bob"),
+        ("yo alice lunch?", "Alice"),
+        ("Bob's numbers look off", None),
+        ("Alice", None),
+        ("Alice?", None),
+        ("ask Alice about it", None),
+        ("Alicea is a city", None),
+        ("so hey Bob what's up", None),
+        ("what is BTC at?", None),
+    ]:
+        assert leading_name(text) == want, text
+    tr = Trace()
+    m1 = tr.msg("User", "Alice please look into BTC funding this week")
+    m2 = tr.msg("User", "hey bob, @Carol and @Bob: lunch?")
+    m3 = tr.msg("Carol", "Dave can you settle the SOL ticket")  # only real people, a co-worker needs the @
+    m4 = tr.msg("User", "Alice is out today", reply_to=m3.seq)
+    assert addressed_names(m1, tr.state) == ["Alice"]
+    assert addressed_names(m2, tr.state) == ["Carol", "Bob"]
+    assert addressed_names(m3, tr.state) == []
+    assert addressed_names(m4, tr.state) == ["Alice", "Carol"]
+    (p,) = plans_for(m1, tr.state, "low")
+    assert (p.kind, p.speakers, p.must_speak, p.announced) == ("addressed", ("Alice",), True, True)
+    assert plans_for(m3, tr.state, "high") == []
 
 
 def test_plans_per_level():
@@ -121,7 +154,7 @@ def test_prompt_and_tool_shape():
     assert params["tool_choice"] == {"type": "tool", "name": "speak", "disable_parallel_tool_use": True}
     assert "temperature" not in params
     system = params["system"][0]["text"]
-    for needle in ("Alice", "Bob", "Carol", "Dave", "@agent", "@User", "never as the agent", "pass"):
+    for needle in ("Alice", "Bob", "Carol", "Dave", "named Chorus", "@Chorus", "@agent is an accepted alias", "@User", "never as Chorus", "pass"):
         assert needle in system
     assert "medium" not in system
     user = params["messages"][0]["content"]
@@ -299,6 +332,157 @@ def test_engine_shutdown_and_close_chat_stop_the_sim():
     assert with_engine(body) is False
 
 
+# ---- "is typing" frames ----
+
+
+def record(engine: Any, rt: Any) -> list[tuple[float, str, str]]:
+    """A timeline of (t, what, who): typing 'on'/'off' frames and 'msg' for each logged message."""
+    loop = asyncio.get_running_loop()
+    out: list[tuple[float, str, str]] = []
+
+    def on_frame(f: dict[str, Any]) -> None:
+        assert f["type"] == "typing" and set(f) == {"type", "sender", "on"} and isinstance(f["on"], bool)
+        out.append((round(loop.time(), 3), "on" if f["on"] else "off", f["sender"]))
+
+    def on_event(e: Any) -> None:
+        if e.type == "message_logged":
+            out.append((round(loop.time(), 3), "msg", e.payload.message.sender))
+
+    engine.subscribe_frames(on_frame, rt.chat_id)
+    engine.subscribe(on_event, rt.chat_id)
+    return out
+
+
+def marks(tl: list[tuple[float, str, str]]) -> list[tuple[str, str]]:
+    return [(what, who) for _, what, who in tl]
+
+
+def test_typing_starts_when_an_addressed_message_is_picked_up_and_ends_with_the_post():
+    async def body(engine):
+        client = StubClient(latency=5.0)
+        rt, sim = start(engine, client, "low")
+        tl = record(engine, rt)
+        t0 = asyncio.get_running_loop().time()
+        rt.post_message("User", "Alice please look into BTC funding this week")  # no @ needed
+        await asyncio.sleep(0.01)
+        # at once: before the human-like delay and before the model is called
+        assert marks(tl) == [("msg", "User"), ("on", "Alice")] and client.calls == []
+        assert tl[1][0] - t0 <= 0.01
+        await asyncio.sleep(4.5)
+        assert client.active == 1 and marks(tl)[-1] == ("on", "Alice")  # still typing through the call
+        await asyncio.sleep(30)
+        assert marks(tl) == [("msg", "User"), ("on", "Alice"), ("msg", "Alice"), ("off", "Alice")]
+        assert tl[2][0] == tl[3][0] and sim._typing == set()
+        return tl[2][0] - t0
+
+    assert 6.5 <= with_engine(body) <= 9.0  # delay of 1.5 to 4 s, a 5 s call, no extra typing pause
+
+
+def test_typing_for_a_second_persona_starts_while_another_call_is_in_flight():
+    async def body(engine):
+        client = StubClient(latency=10.0)
+        rt, _sim = start(engine, client, "low")
+        tl = record(engine, rt)
+        rt.post_message("User", "@Alice thoughts?")
+        await asyncio.sleep(6)
+        assert client.active == 1
+        t1 = asyncio.get_running_loop().time()
+        rt.post_message("User", "hey Bob, and you?")
+        rt.post_message("User", "@Alice one more thing")  # Alice is due again after her first answer
+        await asyncio.sleep(0.01)
+        assert [x for x in tl if x[0] >= t1][-1][1:] == ("on", "Bob") and client.active == 1
+        await asyncio.sleep(100)
+        return marks(tl)
+
+    assert with_engine(body) == [
+        ("msg", "User"), ("on", "Alice"),
+        ("msg", "User"), ("msg", "User"), ("on", "Bob"),  # both posted in one step, then picked up
+        ("msg", "Alice"), ("on", "Alice"),  # posted, and still typing for the newer message
+        ("msg", "Bob"), ("off", "Bob"),
+        ("msg", "Alice"), ("off", "Alice"),
+    ]
+
+
+def test_open_call_types_only_once_the_speaker_is_known_and_a_pass_types_nothing():
+    async def body(engine):
+        client = StubClient(lambda p: speak("Dave", "settling the sol ticket now"), latency=2.0)
+        rt, sim = start(engine, client, "high")
+        tl = record(engine, rt)
+        rt.post_message("User", "morning all")
+        await asyncio.sleep(1.5 + 2.0 - 0.1)
+        assert marks(tl) == [("msg", "User")]  # nobody is known to speak before the model returns
+        await asyncio.sleep(4.0 + cw.TYPING_S + 0.2)
+        first = list(tl)
+        sim.set_activity("off")
+        await asyncio.sleep(1)
+        tl.clear()
+        client.script = lambda p: PASS
+        sim.set_activity("high")
+        rt.post_message("User", "anyone?")
+        await asyncio.sleep(60)
+        return first, marks(tl)
+
+    first, after = with_engine(body)
+    assert marks(first)[:4] == [("msg", "User"), ("on", "Dave"), ("msg", "Dave"), ("off", "Dave")]
+    assert first[2][0] - first[1][0] == cw.TYPING_S
+    assert after == [("msg", "User")]
+
+
+def test_typing_ends_when_the_persona_will_not_speak():
+    async def body(engine):
+        out = {}
+        # an unusable answer (a pass where the persona had to speak)
+        client = StubClient(lambda p: PASS)
+        rt, sim = start(engine, client, "low")
+        tl = record(engine, rt)
+        rt.post_message("User", "@Alice you there?")
+        await asyncio.sleep(30)
+        out["pass"] = marks(tl)
+
+        # the call fails for good: off after the last attempt, before its back-off pause
+        tl.clear()
+        client.script = lambda p: RuntimeError("boom")
+        n = len(client.calls)
+        rt.post_message("User", "Bob, numbers?")
+        await asyncio.sleep(0.01)
+        assert marks(tl) == [("msg", "User"), ("on", "Bob")]
+        await asyncio.sleep(300)
+        assert len(client.calls) == n + cw.MAX_ATTEMPTS
+        out["error"] = marks(tl)
+        assert tl[-1][0] == round(client.times[-1], 3)
+
+        # switched off (or stopped) while typing, during the delay and during the call
+        client.script, client.latency = (lambda p: speak("Carol")), 50.0
+        for wait in (0.5, 6.0):
+            tl.clear()
+            sim.set_activity("low")
+            rt.post_message("User", "carol: the note?")
+            await asyncio.sleep(wait)
+            assert marks(tl) == [("msg", "User"), ("on", "Carol")]
+            if wait < 1:
+                sim.set_activity("off")
+            else:
+                await sim.stop()
+            await asyncio.sleep(100)
+            out[f"off {wait}"] = marks(tl)
+        assert sim._typing == set()
+
+        # the chat is closed while a persona is typing
+        tl.clear()
+        sim.set_activity("low")
+        rt.post_message("User", "@Dave ping")
+        await asyncio.sleep(0.5)
+        await engine.close_chat(rt.chat_id)
+        out["closed"] = marks(tl)
+        return out
+
+    out = with_engine(body)
+    assert out["pass"] == [("msg", "User"), ("on", "Alice"), ("off", "Alice")]
+    assert out["error"] == [("msg", "User"), ("on", "Bob"), ("off", "Bob")]
+    assert out["off 0.5"] == out["off 6.0"] == [("msg", "User"), ("on", "Carol"), ("off", "Carol")]
+    assert out["closed"] == [("msg", "User"), ("on", "Dave"), ("off", "Dave")]
+
+
 # ---- the API ----
 
 
@@ -386,8 +570,13 @@ def test_typing_frame_precedes_the_message(tmp_path, monkeypatch):
                 frames.append(f)
                 if f.get("type") == "message_logged" and f["payload"]["message"]["sender"] == "Carol":
                     break
+            frames.append(ws.receive_json())  # the off frame follows the message
         typing = [i for i, f in enumerate(frames) if f.get("type") == "typing"]
-        assert typing and frames[typing[0]] == {"type": "typing", "sender": "Carol"}
-        assert typing[0] < len(frames) - 1
+        assert [frames[i] for i in typing] == [
+            {"type": "typing", "sender": "Carol", "on": True},
+            {"type": "typing", "sender": "Carol", "on": False},
+        ]
+        logged = [i for i, f in enumerate(frames) if f.get("type") == "message_logged"]
+        assert logged[0] < typing[0] < logged[-1] < typing[1]  # User's message, on, Carol's message, off
     finally:
         c.__exit__(None, None, None)

@@ -184,3 +184,44 @@ body {
 .u-toast {
   animation: u-toast-in 180ms ease-out;
 }
+
+/* Slack's "is typing" indicator: three small dots that pulse one after another. */
+.u-typing-dots {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 8px;
+}
+.u-typing-dots > span {
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.35;
+  animation: u-typing-dot 1200ms ease-in-out infinite;
+}
+.u-typing-dots > span:nth-child(2) {
+  animation-delay: 160ms;
+}
+.u-typing-dots > span:nth-child(3) {
+  animation-delay: 320ms;
+}
+@keyframes u-typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .u-typing-dots > span {
+    animation: none;
+    opacity: 0.6;
+  }
+}

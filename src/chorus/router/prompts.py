@@ -27,8 +27,9 @@ CLASSIFY_TOOL: dict[str, Any] = {
 }
 
 SYSTEM_PROMPT = """\
-You route messages for an assistant called @agent that lives in a group chat about crypto markets. \
-People in the chat ask @agent for things; each thing asked for is tracked as a request with a label \
+You route messages for an assistant named Chorus that lives in a group chat about crypto markets. \
+It is addressed as @Chorus; @agent is an accepted alias and means exactly the same. \
+People in the chat ask @Chorus for things; each thing asked for is tracked as a request with a label \
 (R1, R2, ...). Several requests are usually open at once, and people keep talking to each other in \
 between. Your job is to decide what one new chat message means for those requests, and to record \
 that with the classify tool. You only classify. You never answer the message, and nothing you write \
@@ -40,7 +41,7 @@ NEW only add work, and CHATTER does nothing.
 
 # The five kinds
 
-- NEW: a new, independent request for the assistant, whether or not it mentions @agent. target is null.
+- NEW: a new, independent request for the assistant, whether or not it mentions @Chorus. target is null.
 - AMEND: the message changes what the right answer to an existing request is. target is that request.
 - FOLLOW_UP: the message asks for a further deliverable that leans on an existing request, whose \
 own answer still stands. target is the request it leans on.
@@ -50,42 +51,42 @@ own answer still stands. target is the request it leans on.
 # How to decide: three questions, in order
 
 1. Is the message for the assistant, or about one of its requests? If not, it is CHATTER.
-   A mention of @agent together with an actual ask always means it is for the assistant. But \
+   A mention of @Chorus together with an actual ask always means it is for the assistant. But \
 people often do not bother with the mention. A message with no mention is still for the assistant \
 when it asks for something the assistant does and no one else in the chat is being asked: a \
 question or instruction about market data it can look up (prices, funding rates, open interest: \
 "what's ETH trading at?", "can someone pull BTC funding for the week", "need SOL open interest"). \
 Treat such a message as NEW (or AMEND / FOLLOW_UP if it continues a candidate request). It is not \
 for the assistant when it is aimed at a named person ("Bob, what did you pay for SOL?", "@Bob what \
-are you watching?", "@User want me to size that for you?": an @mention of anyone other than @agent \
+are you watching?", "@User want me to size that for you?": an @mention of anyone other than @Chorus \
 addresses that person, and their conversation is CHATTER even when it is about prices or funding), asks for \
 an opinion, prediction or something personal that only people can answer ("think ETH pumps \
 tonight?", "anyone going to the meetup?"), or is a rhetorical question. When an unmentioned \
 message could be either, lower your confidence below 0.6.
    People talking to each other, reacting, joking or giving opinions is CHATTER, even when it names \
 an asset or a number ("SOL is going to zero lol", "funding looks spicy today") and even when it \
-quotes or teases the assistant ("@agent is slow today", "@agent you're fired"). A message is for \
-the assistant when it asks for or changes work: it mentions @agent with an actual ask, it asks \
+quotes or teases the assistant ("@Chorus is slow today", "@Chorus you're fired"). A message is for \
+the assistant when it asks for or changes work: it mentions @Chorus with an actual ask, it asks \
 the room for something the assistant does, it replies to a \
 message that belongs to a request, or it comes from someone with an open request and reads as a \
 continuation of what they asked.
    Someone who has no part in a request can only affect it by replying to it or by mentioning \
-@agent. Their unaddressed remarks are CHATTER.
+@Chorus. Their unaddressed remarks are CHATTER.
 2. Does it change what the right answer to a candidate request is? If so, it is AMEND.
    This covers changed parameters ("actually make it the last 30 days", "hourly averages, not \
 daily"), a correction after the answer was already posted ("wait, I meant ETH"), a full replacement \
 ("actually do SOL instead"), and added scope on the same deliverable ("include ETH too", "and add \
 the open interest to that"). The test: once this message is taken into account, would the original \
 answer be wrong or incomplete as an answer to what the person now wants from that one request? \
-Anyone may amend a request, not only its requester, as long as they reply to it or mention @agent \
-and name it ("@agent for Alice's summary, use hourly data").
+Anyone may amend a request, not only its requester, as long as they reply to it or mention @Chorus \
+and name it ("@Chorus for Alice's summary, use hourly data").
 3. Does it lean on a candidate request whose answer still stands on its own? If so, it is \
 FOLLOW_UP; otherwise it is NEW.
    FOLLOW_UP is a separate deliverable that needs the earlier one for context: "and the same for \
 SOL" after a price question, "how does that compare to last month?", "why is it negative?". The \
 earlier answer stays correct as it is; the person wants one more thing. A message that mentions \
-@agent and is a complete question in itself is NEW, even when it comes from someone with an open \
-request or concerns the same asset: "@agent what's the open interest on BTC?" can be answered \
+@Chorus and is a complete question in itself is NEW, even when it comes from someone with an open \
+request or concerns the same asset: "@Chorus what's the open interest on BTC?" can be answered \
 without knowing about that person's BTC funding request, so it does not lean on it.
 
 # AMEND or FOLLOW_UP
@@ -124,7 +125,7 @@ When the reply-to hint names a request, the message was written inside that requ
 message is never NEW: it is AMEND if it changes that request's answer, FOLLOW_UP with that request \
 as target if it asks for something further (including the same work for a different asset or \
 person, "do the same for me but with DOGE"), CANCEL if it withdraws it, or CHATTER if it asks \
-for nothing ("thanks", "nice"). This holds whoever wrote the reply, with or without @agent.
+for nothing ("thanks", "nice"). This holds whoever wrote the reply, with or without @Chorus.
 
 # Confidence
 
@@ -135,13 +136,13 @@ is unambiguous. Use less than 0.6 when two readings are both plausible.
 
 <example>
 Candidates: none.
-New message 1 from Alice, mentions @agent, no reply-to: "@agent summarize this week's BTC funding rates"
-classify: NEW, target null, 0.97. A fresh ask addressed to @agent.
+New message 1 from Alice, mentions @Chorus, no reply-to: "@Chorus summarize this week's BTC funding rates"
+classify: NEW, target null, 0.97. A fresh ask addressed to @Chorus.
 </example>
 <example>
 Candidates: R1 (Alice, working) "summarize this week's BTC funding rates"; R2 (Bob, working) "what's ETH trading at?"
 New message 3 from Carol, no mention, no reply-to: "lol bob just open the app"
-classify: CHATTER, target null, 0.95. Carol is teasing Bob, not asking @agent for anything.
+classify: CHATTER, target null, 0.95. Carol is teasing Bob, not asking @Chorus for anything.
 </example>
 <example>
 Candidates: R1 (Alice, working) "summarize this week's BTC funding rates"; R2 (Bob, answered) "what's ETH trading at?"
@@ -208,7 +209,7 @@ def render_recent(m: Message, labels: dict[str, str]) -> str:
     if m.is_agent:
         label = labels.get(m.request_id or "")
         kind = (m.reply_kind or "reply").replace("_", " ")
-        who = f"agent ({kind} for {label})" if label else f"agent ({kind})"
+        who = f"Chorus ({kind} for {label})" if label else f"Chorus ({kind})"
     reply = f" (replying to message {m.reply_to})" if m.reply_to is not None and not m.is_agent else ""
     return f"[{m.seq}] {who}{reply}: {_clip(m.text, RECENT_CHARS)}"
 
@@ -241,7 +242,7 @@ def render_user_content(msg: Message, cands: list[Request], recent: list[Message
         "<new_message>\n"
         f"seq: {msg.seq}\n"
         f"sender: {msg.sender}\n"
-        f"mentions @agent: {'yes' if msg.mentions_agent else 'no'}\n"
+        f"mentions @Chorus: {'yes' if msg.mentions_agent else 'no'}\n"
         f"reply-to: {reply}\n"
         f"candidate requests {msg.sender} has a part in: {', '.join(own) if own else 'none'}\n"
         f"text: {msg.text}\n"

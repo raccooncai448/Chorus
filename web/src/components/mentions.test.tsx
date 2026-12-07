@@ -12,16 +12,16 @@ describe('mention tokenizer', () => {
   };
 
   it('renders known mentions as chips and keeps the text intact', () => {
-    const text = '@agent ask @Alice, then (@BOB) and @carol.';
+    const text = '@Chorus ask @Alice, then (@BOB) and @carol; @agent and @CHORUS: both the assistant.';
     const { container, chips: found } = chips(text);
-    expect(found.map((c) => c.textContent)).toEqual(['@agent', '@Alice', '@BOB', '@carol']);
-    expect(found.map((c) => c.getAttribute('data-name'))).toEqual(['agent', 'Alice', 'Bob', 'Carol']);
+    expect(found.map((c) => c.textContent)).toEqual(['@Chorus', '@Alice', '@BOB', '@carol', '@agent', '@CHORUS']);
+    expect(found.map((c) => c.getAttribute('data-name'))).toEqual(['Chorus', 'Alice', 'Bob', 'Carol', 'Chorus', 'Chorus']);
     expect(found[0].className).toContain('mention');
     expect(container.textContent).toBe(text);
   });
 
   it('leaves emails, unknown names and longer words alone', () => {
-    const text = 'mail a@agent.com or bob@Alice.org, ping @zed, @agents, @@agent and @ alone';
+    const text = 'mail a@agent.com or bob@Alice.org, c@chorus.io, ping @zed, @agents, @@agent, @choruses, @@Chorus and @ alone';
     const { container, chips: found } = chips(text);
     expect(found).toHaveLength(0);
     expect(container.textContent).toBe(text);
@@ -62,33 +62,35 @@ describe('composer mention autocomplete', () => {
     fireEvent.change(input, { target: { value, selectionStart: caret, selectionEnd: caret } });
   const names = () => screen.queryAllByTestId('mention-option').map((o) => o.getAttribute('data-name'));
 
-  it('opens on @ with the agent first, then the personas', () => {
+  it('opens on @ with Chorus first, then the personas', () => {
     const input = setup();
     expect(screen.queryByTestId('mention-menu')).toBeNull();
     type(input, '@');
     expect(screen.getByTestId('mention-menu')).toBeTruthy();
-    expect(names()).toEqual(['agent', 'Alice', 'Bob', 'Carol', 'Dave', 'User']);
+    expect(names()).toEqual(['Chorus', 'Alice', 'Bob', 'Carol', 'Dave', 'User']);
     const first = screen.getAllByTestId('mention-option')[0];
     expect(first.getAttribute('aria-selected')).toBe('true');
     expect(first.textContent).toContain('assistant');
   });
 
-  it('Enter inserts "@agent " and does not send', () => {
+  it('Enter inserts "@Chorus " and does not send', () => {
     const input = setup();
     type(input, '@');
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(input.value).toBe('@agent ');
+    expect(input.value).toBe('@Chorus ');
     expect(send).not.toHaveBeenCalled();
     expect(screen.queryByTestId('mention-menu')).toBeNull();
     // with the menu closed, Enter (form submit) sends as before
     fireEvent.submit(input.closest('form')!);
-    expect(send).toHaveBeenCalledWith('@agent ');
+    expect(send).toHaveBeenCalledWith('@Chorus ');
   });
 
   it('filters by case-insensitive prefix; "@al" + Enter inserts "@Alice "', () => {
     const input = setup();
     type(input, '@a');
-    expect(names()).toEqual(['agent', 'Alice']);
+    expect(names()).toEqual(['Alice']); // the legacy @agent still works when typed, but is not offered
+    type(input, '@c');
+    expect(names()).toEqual(['Chorus', 'Carol']);
     type(input, '@AL');
     expect(names()).toEqual(['Alice']);
     type(input, '@al');
@@ -147,11 +149,18 @@ describe('composer mention autocomplete', () => {
     expect(screen.queryByTestId('mention-menu')).toBeNull();
   });
 
-  it('keeps the @agent insert button working', () => {
+  it('keeps the @Chorus insert button working', () => {
     const input = setup();
+    expect(screen.getByTestId('insert-agent').textContent).toBe('@Chorus');
     type(input, 'hello');
     fireEvent.click(screen.getByTestId('insert-agent'));
-    expect(input.value).toBe('@agent hello');
+    expect(input.value).toBe('@Chorus hello');
     expect(screen.queryByTestId('mention-menu')).toBeNull();
+    // already addressed, by either name: nothing is added
+    fireEvent.click(screen.getByTestId('insert-agent'));
+    expect(input.value).toBe('@Chorus hello');
+    type(input, 'hey @agent hello');
+    fireEvent.click(screen.getByTestId('insert-agent'));
+    expect(input.value).toBe('hey @agent hello');
   });
 });

@@ -1,7 +1,7 @@
 // The Slack-style message box of the user view: a bordered, rounded box with a
 // growing textarea, the shared @-mention autocomplete, and a send button.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { matchMentions, MentionMenu, mentionTokenAt, MentionText } from '../components/Mentions';
+import { ASSISTANT_NAME, matchMentions, MentionMenu, mentionTokenAt, MentionText } from '../components/Mentions';
 import { clip } from '../components/ui';
 import { displayName } from './bits';
 import { useUser } from './store';
@@ -16,8 +16,8 @@ export default function UserComposer() {
   const coworkersOn = useUser((s) => s.coworkersAvailable && s.level !== 'off');
   const coworkers = useUser((s) => s.names);
   const prefill = useUser((s) => s.prefill);
-  // Agent first, then the co-workers that are around. Never User themself.
-  const names = coworkersOn ? ['agent', ...coworkers] : ['agent'];
+  // Chorus first, then the co-workers that are around. Never User themself.
+  const names = coworkersOn ? [ASSISTANT_NAME, ...coworkers] : [ASSISTANT_NAME];
 
   const [text, setText] = useState('');
   const [caret, setCaret] = useState(0);

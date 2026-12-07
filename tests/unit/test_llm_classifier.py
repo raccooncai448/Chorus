@@ -11,6 +11,7 @@ import anthropic
 import pytest
 
 from chorus.config import sim_settings
+from chorus.ingest import mentions_assistant
 from chorus.router.classifier import Decision, Kind, default_decision, validate
 from chorus.router.llm_classifier import ClassifierError, LLMClassifier, parse_decision
 from chorus.router.prompts import CLASSIFY_TOOL, SYSTEM_PROMPT, render_user_content
@@ -60,7 +61,7 @@ def request(label: str, seq: int, requester: str, text: str, *, updated_t: float
 
 
 def message(seq: int, sender: str, text: str, reply_to: int | None = None) -> Message:
-    return Message(chat_id="c1", seq=seq, sender=sender, text=text, reply_to=reply_to, mentions_agent="@agent" in text.lower(), t=100.0)
+    return Message(chat_id="c1", seq=seq, sender=sender, text=text, reply_to=reply_to, mentions_agent=mentions_assistant(text), t=100.0)
 
 
 @pytest.fixture
@@ -213,13 +214,13 @@ def test_render_user_content(chat: tuple[ChatState, list[Request], list[Message]
     assert "R2 | requester: Bob | phase: answered" in out
     assert "x" * 199 + "…" in out and "x" * 200 not in out  # turns are cut to 200 characters
     assert out.count("\n[") == 6 and "old 5" not in out and "old 4" not in out  # only the last six messages
-    assert "[3] agent (answer for R2): Bob, ETH is at $3,412." in out
-    assert "seq: 6\nsender: Carol\nmentions @agent: no\nreply-to: message 1, which belongs to R1" in out
+    assert "[3] Chorus (answer for R2): Bob, ETH is at $3,412." in out
+    assert "seq: 6\nsender: Carol\nmentions @Chorus: no\nreply-to: message 1, which belongs to R1" in out
     assert "text: include ETH too" in out
 
     plain = render_user_content(message(7, "Bob", "@agent and SOL?"), [], [])
     assert "(none: the assistant has no open or recent requests)" in plain
-    assert "mentions @agent: yes\nreply-to: none" in plain
+    assert "mentions @Chorus: yes\nreply-to: none" in plain
 
     to_answer = render_user_content(message(8, "Dave", "what about SOL?", reply_to=3), cands, recent)
     assert "reply-to: message 3, which belongs to R2" in to_answer  # a reply to the agent's answer resolves too

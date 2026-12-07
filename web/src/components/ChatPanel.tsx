@@ -3,7 +3,7 @@ import { chatThreads, messageRequests } from '../state/reducer';
 import { badgeOf, isReplay, threadOpen, useStore, viewState } from '../state/store';
 import type { Message } from '../state/types.gen';
 import Composer from './Composer';
-import { MentionText } from './Mentions';
+import { ASSISTANT_NAME, MentionText } from './Mentions';
 import { personaColour, rel } from './ui';
 
 function ModeBadge() {
@@ -43,7 +43,7 @@ function Avatar({ m, small }: { m: Message; small?: boolean }) {
           small ? 'h-6 w-6 text-[0.66rem]' : 'h-7 w-7 text-[0.72rem]'
         }`}
       >
-        Ag
+        Ch
       </div>
     );
   }
@@ -63,7 +63,7 @@ function Quote({ parent }: { parent: Message | undefined }) {
   return (
     <div className="mb-0.5 flex min-w-0 items-baseline gap-1.5 border-l-2 border-ink-200 pl-2 text-[0.8rem] leading-5 text-ink-500">
       <span className={`shrink-0 font-medium ${parent.is_agent ? 'text-accent-600' : ''}`} style={{ color: colour }}>
-        {parent.is_agent ? 'Agent' : parent.sender}
+        {parent.is_agent ? ASSISTANT_NAME : parent.sender}
       </span>
       <span className="truncate"><MentionText text={parent.text} /></span>
     </div>
@@ -92,7 +92,7 @@ function ThreadToggle({ count, lastT, t0, open, onToggle }: { count: number; las
       }}
       className="group/thread -ml-1 mt-1 flex h-7 max-w-full items-center gap-2 rounded-md border border-transparent pl-1 pr-2 text-left hover:border-ink-200 hover:bg-white"
     >
-      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-accent-600 text-[0.6rem] font-semibold text-white">Ag</span>
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-accent-600 text-[0.6rem] font-semibold text-white" title={`${ASSISTANT_NAME} replied`}>Ch</span>
       <span key={bump} className={`rounded px-0.5 text-[0.82rem] font-semibold text-accent-700 group-hover/thread:underline ${bump ? 'thread-bump' : ''}`}>
         {count === 1 ? '1 reply' : `${count} replies`}
       </span>
@@ -155,7 +155,7 @@ function Row({
               className={`text-[0.87rem] font-semibold ${m.is_agent ? 'text-accent-700' : ''}`}
               style={m.is_agent ? undefined : { color: personaColour(m.sender) }}
             >
-              {m.is_agent ? 'Agent' : m.sender}
+              {m.is_agent ? ASSISTANT_NAME : m.sender}
             </span>
             {m.is_agent && label && (
               <span data-testid="msg-tag" className="tag bg-accent-50 text-accent-700 ring-1 ring-inset ring-accent-200">

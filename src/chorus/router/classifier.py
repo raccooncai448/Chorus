@@ -104,7 +104,7 @@ def default_decision(
             Kind.FOLLOW_UP, t.id, conf, reason, "default", True, f"treated as a follow-up to {t.label}"
         )
 
-    # A reply stays in the thread it was written in: reply-to outranks @agent.
+    # A reply stays in the thread it was written in: reply-to outranks @Chorus.
     t = resolve_reply_to(state, msg.reply_to)
     if t is not None and t.status == "active":
         return follow_up(t)
@@ -171,7 +171,7 @@ class HeuristicClassifier:
                 return Decision(Kind.FOLLOW_UP, t.id, 1.0, f"addressed reply in {t.label}'s thread", "heuristic")
             return Decision(Kind.AMEND, t.id, 1.0, f"reply to {t.label}", "heuristic")
         if msg.mentions_agent:
-            return Decision(Kind.NEW, None, 1.0, "mentions @agent", "heuristic")
+            return Decision(Kind.NEW, None, 1.0, "mentions @Chorus", "heuristic")
         if _ASK_RE.search(msg.text) and "?" in msg.text:
             return Decision(Kind.NEW, None, 1.0, "an unaddressed market-data question", "heuristic")
         mine = senders_active_unsettled(self.state, msg.sender)

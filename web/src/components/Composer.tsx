@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { PERSONAS, useStore, viewState } from '../state/store';
-import { matchMentions, MentionMenu, mentionTokenAt, MentionText } from './Mentions';
+import { ASSISTANT_NAME, matchMentions, MentionMenu, mentionsAssistant, mentionTokenAt, MentionText } from './Mentions';
 import { clip, personaColour } from './ui';
 
 export default function Composer() {
@@ -69,8 +69,8 @@ export default function Composer() {
   };
 
   const insertAgent = () => {
-    if (!/@agent/i.test(text)) {
-      const next = text ? `@agent ${text}` : '@agent ';
+    if (!mentionsAssistant(text)) {
+      const next = text ? `@${ASSISTANT_NAME} ${text}` : `@${ASSISTANT_NAME} `;
       setText(next);
       setCaret(next.length);
       setDismissed(true);
@@ -84,7 +84,7 @@ export default function Composer() {
         <div className="flex h-8 items-center gap-2 border-b border-ink-100 bg-ink-50 px-4 text-[0.8rem] text-ink-600" data-testid="reply-chip">
           <span className="text-ink-400">Replying to</span>
           <span className="font-medium" style={{ color: parent.is_agent ? undefined : personaColour(parent.sender) }}>
-            {parent.is_agent ? 'Agent' : parent.sender}
+            {parent.is_agent ? ASSISTANT_NAME : parent.sender}
           </span>
           <span className="min-w-0 flex-1 truncate"><MentionText text={clip(parent.text, 80)} /></span>
           <button type="button" className="rounded px-1.5 text-ink-500 hover:bg-ink-200" onClick={() => setReplyTo(null)} aria-label="Cancel reply">
@@ -113,8 +113,8 @@ export default function Composer() {
             ))}
           </select>
         </div>
-        <button type="button" data-testid="insert-agent" className="btn shrink-0 px-2 font-mono text-[0.8rem] text-accent-700" onClick={insertAgent} title="Mention the agent">
-          @agent
+        <button type="button" data-testid="insert-agent" className="btn shrink-0 px-2 font-mono text-[0.8rem] text-accent-700" onClick={insertAgent} title={`Mention ${ASSISTANT_NAME}`}>
+          @{ASSISTANT_NAME}
         </button>
         <div className="relative min-w-0 flex-1">
           {menuOpen && <MentionMenu options={options} active={activeIdx} onHover={setActive} onPick={accept} />}

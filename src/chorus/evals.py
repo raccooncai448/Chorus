@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from chorus.config import Settings, load_settings
+from chorus.ingest import mentions_assistant
 from chorus.router import rules
 from chorus.router.classifier import Classifier, Decision, Kind, default_decision, validate
 from chorus.state import ChatState, Message, Request, Turn
@@ -52,7 +53,7 @@ class Case:
 
 
 def _mentions(text: str) -> bool:
-    return "@agent" in text.lower()
+    return mentions_assistant(text)
 
 
 def build_case(raw: dict[str, Any]) -> Case:

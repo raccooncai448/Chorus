@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { matchMentions, MENTION_NAMES, mentionsName } from '../components/Mentions';
 import { chatThreads, initialState, reduce, type UIState } from '../state/reducer';
 import type { ChorusEvent, Message, Request } from '../state/types.gen';
-import { attention, clock, groupRows, threadUnread, titleFor, toastText, typingLine, unreadOf } from './logic';
-import { resetUserStore, useUser } from './store';
+import { attention, clock, groupRows, threadUnread, titleFor, toastText, typingLine, typists, unreadOf } from './logic';
+import { resetUserStore, TYPING_MS, useUser } from './store';
 import UserApp from './UserApp';
 
 const CHAT = 'c1';
@@ -20,7 +20,7 @@ function msg(seq: number, sender: string, text: string, extra: Partial<Message> 
     is_agent: sender === 'agent',
     text,
     reply_to: null,
-    mentions_agent: /@agent/.test(text),
+    mentions_agent: /@(agent|chorus)\b/i.test(text),
     request_id: null,
     version: null,
     reply_kind: null,
@@ -60,8 +60,11 @@ describe('mention names', () => {
     expect(MENTION_NAMES).toContain('User');
     expect(mentionsName('ping @user please', 'User')).toBe(true);
     expect(mentionsName('the user said', 'User')).toBe(false);
-    expect(matchMentions('', ['agent', 'Alice', 'Bob'])).toEqual(['agent', 'Alice', 'Bob']);
-    expect(matchMentions('u', ['agent', 'Alice'])).toEqual([]);
+    expect(MENTION_NAMES[0]).toBe('Chorus');
+    expect(MENTION_NAMES).not.toContain('agent');
+    expect(mentionsName('@agent price?', 'Chorus') && mentionsName('hey @chorus', 'Chorus')).toBe(true);
+    expect(matchMentions('', ['Chorus', 'Alice', 'Bob'])).toEqual(['Chorus', 'Alice', 'Bob']);
+    expect(matchMentions('u', ['Chorus', 'Alice'])).toEqual([]);
   });
 });
 
@@ -128,10 +131,75 @@ describe('attention and unread', () => {
     expect(titleFor(0, true)).toBe('Chorus');
     expect(clock(T0)).toBe('10:42 AM');
     expect(toastText(msg(3, 'Bob', 'hey @User\nsecond line'), 'mention')).toEqual({ title: 'Bob mentioned you', body: 'hey @User' });
-    expect(toastText(msg(2, 'agent', 'BTC is at 97,120.'), 'reply').title).toBe('agent replied to you');
+    expect(toastText(msg(2, 'agent', 'BTC is at 97,120.'), 'reply').title).toBe('Chorus replied to you');
+    expect(toastText(msg(2, 'agent', 'hi @User'), 'mention').title).toBe('Chorus mentioned you');
+  });
+
+  it('words the typing line like Slack', () => {
     expect(typingLine([])).toBe('');
     expect(typingLine(['Alice'])).toBe('Alice is typing…');
+    expect(typingLine(['Chorus'])).toBe('Chorus is typing…');
     expect(typingLine(['Alice', 'Bob'])).toBe('Alice and Bob are typing…');
+    expect(typingLine(['Alice', 'Bob', 'Chorus'])).toBe('Alice, Bob and Chorus are typing…');
+    expect(typingLine(['Alice', 'Bob', 'Carol', 'Chorus'])).toBe('Several people are typing…');
+    expect(typingLine(['Alice', 'Bob', 'Carol', 'Dave', 'Chorus'])).toBe('Several people are typing…');
+    // co-workers in the order they started, the assistant last
+    expect(typists({ Bob: 1, Alice: 2 }, true)).toEqual(['Bob', 'Alice', 'Chorus']);
+    expect(typists({ Bob: 1 }, false)).toEqual(['Bob']);
+    expect(typists({}, true)).toEqual(['Chorus']);
+  });
+});
+
+describe('typing frames', () => {
+  beforeEach(() => {
+    resetUserStore(CHAT);
+    eid = 0;
+  });
+  const frame = (f: Record<string, unknown>) => useUser.getState().frame(f);
+  const who = () => Object.keys(useUser.getState().typing);
+
+  it('starts on on:true (or no `on`), stops on on:false, and keeps the starting order', () => {
+    frame({ type: 'typing', sender: 'Bob', on: true });
+    frame({ type: 'typing', sender: 'Alice' }); // an older server: no `on` means on
+    expect(who()).toEqual(['Bob', 'Alice']);
+    frame({ type: 'typing', sender: 'Bob', on: true }); // repeated: no reordering
+    expect(who()).toEqual(['Bob', 'Alice']);
+    frame({ type: 'typing', sender: 'Bob', on: false });
+    expect(who()).toEqual(['Alice']);
+    frame({ type: 'typing', sender: 'Bob', on: false }); // not typing: nothing happens
+    frame({ type: 'typing', sender: 'User', on: true }); // never yourself
+    frame({ type: 'ping' });
+    frame({ type: 'typing', sender: 7, on: true });
+    expect(who()).toEqual(['Alice']);
+    frame({ type: 'typing', sender: 'Bob', on: true }); // started again: now after Alice
+    expect(who()).toEqual(['Alice', 'Bob']);
+  });
+
+  it("clears a sender when their message arrives, and nobody else's", () => {
+    frame({ type: 'typing', sender: 'Alice', on: true });
+    frame({ type: 'typing', sender: 'Bob', on: true });
+    useUser.getState().ingest([logged(msg(1, 'User', 'Alice please look into BTC funding'), 0)]);
+    expect(who()).toEqual(['Alice', 'Bob']);
+    useUser.getState().ingest([logged(msg(2, 'Alice', 'on it'), 1)]);
+    expect(who()).toEqual(['Bob']);
+  });
+
+  it('expires after 60 s when the off frame is lost', () => {
+    vi.useFakeTimers();
+    try {
+      expect(TYPING_MS).toBe(60_000);
+      frame({ type: 'typing', sender: 'Alice', on: true });
+      vi.advanceTimersByTime(40_000);
+      frame({ type: 'typing', sender: 'Bob', on: true });
+      vi.advanceTimersByTime(19_000);
+      expect(who()).toEqual(['Alice', 'Bob']); // far longer than a pre-post pause
+      vi.advanceTimersByTime(1_100);
+      expect(who()).toEqual(['Bob']);
+      vi.advanceTimersByTime(40_000);
+      expect(who()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -173,7 +241,7 @@ describe('user view', () => {
     expect(screen.getByTestId('user-intro').textContent).toContain('This is the very beginning of #trading-desk');
     expect(screen.getByTestId('user-banner-mock').textContent).toBe('Running in mock mode: scripted replies');
     expect(screen.getByPlaceholderText('Message #trading-desk')).toBeTruthy();
-    expect(screen.getAllByTestId('user-member').map((m) => m.getAttribute('data-name'))).toEqual(['User', 'agent', 'Alice', 'Bob', 'Carol', 'Dave']);
+    expect(screen.getAllByTestId('user-member').map((m) => m.getAttribute('data-name'))).toEqual(['User', 'Chorus', 'Alice', 'Bob', 'Carol', 'Dave']);
     expect(screen.getByTestId('user-member-count').textContent).toContain('6 members');
     expect(screen.getByTestId('system-view-link').getAttribute('href')).toBe('/');
     for (const id of ['system-column', 'timeline', 'drawer', 'transport', 'chat-panel']) expect(screen.queryByTestId(id)).toBeNull();
@@ -204,10 +272,10 @@ describe('user view', () => {
     expect(within(rows[1]).getByTestId('mention').textContent).toBe('@User');
     expect(rows[2].getAttribute('data-highlight')).toBeNull();
 
-    // Expanding shows the reply as "agent" with the APP badge, highlighted while unread.
+    // Expanding shows the reply as "Chorus" with the APP badge, highlighted while unread.
     fireEvent.click(toggle);
     const reply = within(screen.getByTestId('user-thread')).getByTestId('user-msg');
-    expect(reply.getAttribute('data-sender')).toBe('agent');
+    expect(reply.getAttribute('data-sender')).toBe('Chorus');
     expect(reply.textContent).toContain('APP');
     expect(reply.textContent).toContain('BTC is at 97,120.');
     expect(reply.textContent).not.toContain('R1');
@@ -220,7 +288,7 @@ describe('user view', () => {
     expect(screen.queryAllByTestId('user-msg').some((r) => r.getAttribute('data-highlight'))).toBe(false);
   });
 
-  it('replies in thread through the chip, and offers agent then co-workers (never User) to mention', async () => {
+  it('replies in thread through the chip, and offers Chorus then co-workers (never User) to mention', async () => {
     const { api } = await import('../api');
     await mount();
     act(() => useUser.getState().ingest(story()));
@@ -230,17 +298,41 @@ describe('user view', () => {
 
     const input = screen.getByTestId('user-composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '@', selectionStart: 1 } });
-    expect(screen.getAllByTestId('mention-option').map((o) => o.getAttribute('data-name'))).toEqual(['agent', 'Alice', 'Bob', 'Carol', 'Dave']);
+    expect(screen.getAllByTestId('mention-option').map((o) => o.getAttribute('data-name'))).toEqual(['Chorus', 'Alice', 'Bob', 'Carol', 'Dave']);
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(input.value).toBe('@agent ');
+    expect(input.value).toBe('@Chorus ');
 
-    fireEvent.change(input, { target: { value: '@agent on it', selectionStart: 12 } });
+    fireEvent.change(input, { target: { value: '@Chorus on it', selectionStart: 13 } });
     fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
     expect(api.postMessage).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(api.postMessage).toHaveBeenCalledWith('c1', 'User', '@agent on it', 3));
+    await waitFor(() => expect(api.postMessage).toHaveBeenCalledWith('c1', 'User', '@Chorus on it', 3));
     expect(input.value).toBe('');
     expect(screen.queryByTestId('user-reply-chip')).toBeNull();
+  });
+
+  it('shows who is typing: Chorus from request_created until the request ends, co-workers by frame', async () => {
+    await mount();
+    const line = () => screen.getByTestId('user-typing');
+    expect(line().textContent).toBe('');
+    expect(screen.queryByTestId('user-typing-dots')).toBeNull();
+    act(() => useUser.getState().ingest([logged(msg(1, 'User', '@Chorus what is the BTC price?'), 0)]));
+    expect(line().textContent).toBe(''); // logged, not yet picked up by the router
+    const created = requestBy('q1', 'User', 1);
+    act(() => useUser.getState().ingest([created]));
+    expect(line().textContent).toBe('Chorus is typing…');
+    expect(screen.getByTestId('user-typing-dots').children).toHaveLength(3);
+    act(() => useUser.getState().frame({ type: 'typing', sender: 'Alice', on: true }));
+    expect(line().textContent).toBe('Alice and Chorus are typing…');
+    act(() => useUser.getState().frame({ type: 'typing', sender: 'Bob', on: true }));
+    expect(line().textContent).toBe('Alice, Bob and Chorus are typing…');
+    act(() => useUser.getState().frame({ type: 'typing', sender: 'Alice', on: false }));
+    act(() => useUser.getState().frame({ type: 'typing', sender: 'Bob', on: false }));
+    const request = { ...(created.payload as { request: Request }).request, status: 'cancelled', settled: true };
+    const cancelled = { ...created, eid: ++eid, type: 'request_cancelled', payload: { request, by: 'User' } } as unknown as ChorusEvent;
+    act(() => useUser.getState().ingest([cancelled]));
+    expect(line().textContent).toBe('');
+    expect(screen.queryByTestId('user-typing-dots')).toBeNull();
   });
 
   it('switches co-workers off and resets after an inline confirmation', async () => {
@@ -249,7 +341,7 @@ describe('user view', () => {
     fireEvent.click(screen.getByTestId('coworkers-button'));
     const pop = screen.getByTestId('coworkers-popover');
     expect(within(pop).getAllByRole('radio').map((r) => r.textContent)).toEqual([
-      'OffJust you and agent.',
+      'OffJust you and Chorus.',
       'LowOnly speak when you @ them.',
       'HighA busy desk, chatting and working on their own things.',
     ]);
