@@ -90,8 +90,7 @@ function Intro({ empty }: { empty: boolean }) {
       <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-ink-100 text-[24px] font-semibold text-ink-500">#</div>
       <h2 className="mt-3 text-[22px] font-bold leading-7 tracking-tight text-ink-900">This is the very beginning of #{CHANNEL}</h2>
       <p className="mt-1 max-w-[640px] text-[15px] leading-[22px] text-ink-600">
-        Ask <span className="mention">@Chorus</span> about prices, price history, performance and news for crypto and US stocks. Mention{' '}
-        <span className="mention">@Chorus</span> or just ask.
+        Work with <span className="mention">@Chorus</span> on a trading desk.
       </p>
       {dataNote && (
         <p className="mt-1 text-[12px] leading-5 text-ink-400" data-testid="user-data-note">
