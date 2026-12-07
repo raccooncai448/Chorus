@@ -9,10 +9,18 @@ any exception into the non-destructive default.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from chorus.router.classifier import Decision, Kind
-from chorus.router.prompts import CLASSIFY_TOOL, SYSTEM_PROMPT, render_user_content
+from chorus.router.prompts import (
+    BATCH_SYSTEM_PROMPT,
+    CLASSIFY_BATCH_TOOL,
+    CLASSIFY_TOOL,
+    SYSTEM_PROMPT,
+    render_batch_user_content,
+    render_user_content,
+)
 from chorus.state import Message, Request
 
 MAX_TOKENS = 300
@@ -81,6 +89,84 @@ class LLMClassifier:
         response = await self.client.messages.create(**self.request_params(msg, cands, recent))
         self.last_usage = _get(response, "usage")
         return parse_decision(response, cands)
+
+
+    # ---- several waiting messages in one call ----
+
+    def batch_request_params(self, msgs: list[Message], cands: list[Request], recent: list[Message]) -> dict[str, Any]:
+        params: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": 200 + 60 * len(msgs),
+            "system": [{"type": "text", "text": BATCH_SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
+            "tools": [CLASSIFY_BATCH_TOOL],
+            "tool_choice": {"type": "tool", "name": CLASSIFY_BATCH_TOOL["name"], "disable_parallel_tool_use": True},
+            "thinking": {"type": "disabled"},
+            "messages": [{"role": "user", "content": render_batch_user_content(msgs, cands, recent, self._answers(cands))}],
+        }
+        if self.effort:
+            params["output_config"] = {"effort": self.effort}
+        return params
+
+    async def classify_batch(self, msgs: list[Message], cands: list[Request], recent: list[Message]) -> list[Decision]:
+        """One Decision per message, in order. A target may be the id of the request an earlier
+        message in the batch will create (chat_id:seq). Raises ClassifierError on anything else
+        than one well-formed entry per message; the router then classifies them one at a time."""
+        response = await self.client.messages.create(**self.batch_request_params(msgs, cands, recent))
+        self.last_usage = _get(response, "usage")
+        return parse_batch(response, msgs, cands)
+
+
+_MESSAGE_REF_RE = re.compile(r"^(?:message|msg|m)\s*#?\s*(\d+)$", re.IGNORECASE)
+
+
+def parse_batch(response: Any, msgs: list[Message], cands: list[Request]) -> list[Decision]:
+    stop = _get(response, "stop_reason")
+    if stop == "max_tokens":
+        raise ClassifierError("the classify_batch call was cut off at the token limit")
+    calls = [
+        b
+        for b in (_get(response, "content") or [])
+        if _get(b, "type") == "tool_use" and _get(b, "name") == CLASSIFY_BATCH_TOOL["name"]
+    ]
+    if not calls:
+        raise ClassifierError(f"no classify_batch tool call (stop_reason={stop})")
+    data = _get(calls[0], "input")
+    rows = data.get("decisions") if isinstance(data, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise ClassifierError("classify_batch input has no list of decisions")
+    if [r.get("seq") for r in rows] != [m.seq for m in msgs]:
+        raise ClassifierError("classify_batch did not return exactly one entry per message, in order")
+    by_label = {c.label.upper(): c.id for c in cands}
+    out: list[Decision] = []
+    creates: set[int] = set()  # earlier messages in the batch labelled as creating a request
+    for msg, row in zip(msgs, rows):
+        try:
+            kind = Kind(str(row.get("kind", "")).strip().upper())
+        except ValueError:
+            raise ClassifierError(f"unknown kind {row.get('kind')!r}") from None
+        confidence = row.get("confidence")
+        if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0.0 <= confidence <= 1.0:
+            raise ClassifierError(f"confidence is not a number from 0 to 1: {confidence!r}")
+        label = row.get("target")
+        if label is not None and not isinstance(label, str):
+            raise ClassifierError(f"target is not a label or null: {label!r}")
+        if isinstance(label, str) and label.strip().lower() in ("", "null", "none"):
+            label = None
+        target: str | None = None
+        if kind in TARGETED:
+            if label is None:
+                raise ClassifierError(f"{kind.value} without a target")
+            ref = _MESSAGE_REF_RE.match(label.strip())
+            if ref is not None and int(ref.group(1)) in creates:
+                target = f"{msg.chat_id}:{int(ref.group(1))}"  # the id that message's request will have
+            else:
+                target = by_label.get(label.strip().upper())
+            if target is None:
+                raise ClassifierError(f"unknown target {label!r}")
+        if kind in (Kind.NEW, Kind.FOLLOW_UP):
+            creates.add(msg.seq)
+        out.append(Decision(kind=kind, target=target, confidence=float(confidence), reason="", method="model"))
+    return out
 
 
 def parse_decision(response: Any, cands: list[Request]) -> Decision:

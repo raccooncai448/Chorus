@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from typing import TYPE_CHECKING
 
 from chorus import events as ev
@@ -65,34 +66,89 @@ class Router:
 
     async def worker(self) -> None:
         rt = self.rt
+        pending: deque[int] = deque()  # taken off the queue, not yet applied; always in seq order
+        single_until = 0  # after a failed batch: classify one at a time up to this seq
         while True:
-            seq = await rt.router_queue.get()
-            msg = rt.state.messages[seq]
-            if rt.state.routed_seq >= seq:
+            if not pending:
+                pending.append(await rt.router_queue.get())
+            cap = rt.settings.ROUTER_BATCH
+            while len(pending) < cap and not rt.router_queue.empty():
+                pending.append(rt.router_queue.get_nowait())  # only what has already arrived
+            while pending and rt.state.routed_seq >= pending[0]:
+                pending.popleft()
+            if not pending:
                 continue
-            t0 = rt.now()
-            cands: list[Request] = []
-            try:
+            batchable = (
+                cap > 1 and len(pending) > 1 and pending[0] > single_until
+                and rt.rules_enabled and hasattr(rt.classifier, "classify_batch")
+            )
+            if batchable and await self._route_batch(pending):
+                continue
+            if batchable:
+                single_until = pending[-1]  # the batch call failed: these go one at a time
+            await self._route_one(pending.popleft())
+
+    async def _route_one(self, seq: int) -> None:
+        rt = self.rt
+        msg = rt.state.messages[seq]
+        t0 = rt.now()
+        cands: list[Request] = []
+        try:
+            cands = self.candidates(msg)
+            d: Decision | None = None
+            if rt.rules_enabled:
+                d = rules.classify(msg, cands, rt.state, rt.settings, rt.now())
+            elif rt.shadow_rules:
+                self.rule_shadow.append((seq, rules.classify(msg, cands, rt.state, rt.settings, rt.now())))
+            if d is None:
+                d = await asyncio.wait_for(
+                    rt.classifier.classify(self.hinted(msg), cands, self.recent(seq)),
+                    rt.settings.ROUTER_TIMEOUT_S,
+                )
+                # The board may have moved while the classifier ran (a request failed or
+                # was answered); validate against the candidates as they are now.
                 cands = self.candidates(msg)
-                d: Decision | None = None
-                if rt.rules_enabled:
-                    d = rules.classify(msg, cands, rt.state, rt.settings, rt.now())
-                elif rt.shadow_rules:
-                    self.rule_shadow.append((seq, rules.classify(msg, cands, rt.state, rt.settings, rt.now())))
-                if d is None:
-                    d = await asyncio.wait_for(
-                        rt.classifier.classify(self.hinted(msg), cands, self.recent(seq)),
-                        rt.settings.ROUTER_TIMEOUT_S,
-                    )
-                    # The board may have moved while the classifier ran (a request failed or
-                    # was answered); validate against the candidates as they are now.
-                    cands = self.candidates(msg)
-                d = validate(d, msg, cands, rt.state, rt.settings)
-            except Exception as e:  # noqa: BLE001 - timeout, API error, bug: the worker must always reach apply
-                if not isinstance(e, asyncio.TimeoutError):
-                    log.warning("classifier failed for %s seq %s: %r", rt.chat_id, seq, e)
-                d = default_decision(msg, self.candidates(msg), None, repr(e), rt.state)
-            self.apply(msg, d, latency_ms=round((rt.now() - t0) * 1000.0, 3))
+            d = validate(d, msg, cands, rt.state, rt.settings)
+        except Exception as e:  # noqa: BLE001 - timeout, API error, bug: the worker must always reach apply
+            if not isinstance(e, asyncio.TimeoutError):
+                log.warning("classifier failed for %s seq %s: %r", rt.chat_id, seq, e)
+            d = default_decision(msg, self.candidates(msg), None, repr(e), rt.state)
+        self.apply(msg, d, latency_ms=round((rt.now() - t0) * 1000.0, 3))
+
+    async def _route_batch(self, pending: deque[int]) -> bool:
+        """Classify every waiting message in one model call, then apply the decisions one at a
+        time in seq order, each through the rules and validation as usual. The model labels each
+        message as if the earlier ones had been applied as it labelled them; the moment one is
+        applied differently (a rule fired, validation changed it), the rest of the batch is left
+        in `pending` to be classified again against the board as it really is. Returns False,
+        with nothing applied, if the call fails: the caller then goes one at a time."""
+        rt = self.rt
+        seqs = list(pending)
+        msgs = [rt.state.messages[s] for s in seqs]
+        t0 = rt.now()
+        try:
+            decisions = await asyncio.wait_for(
+                rt.classifier.classify_batch(  # type: ignore[attr-defined]
+                    [self.hinted(m) for m in msgs], self.candidates(), self.recent(seqs[0])
+                ),
+                rt.settings.ROUTER_TIMEOUT_S,
+            )
+            if len(decisions) != len(msgs):
+                raise ValueError("wrong number of decisions")
+        except Exception as e:  # noqa: BLE001 - timeout, API error, malformed reply
+            if not isinstance(e, asyncio.TimeoutError):
+                log.warning("batch classification failed for %s seqs %s-%s: %r", rt.chat_id, seqs[0], seqs[-1], e)
+            return False
+        latency = round((rt.now() - t0) * 1000.0, 3)
+        for msg, proposed in zip(msgs, decisions):
+            cands = self.candidates(msg)
+            ruled = rules.classify(msg, cands, rt.state, rt.settings, rt.now())
+            d = validate(ruled if ruled is not None else proposed, msg, cands, rt.state, rt.settings)
+            pending.popleft()
+            self.apply(msg, d, latency_ms=latency if ruled is None else 0.0)
+            if (d.kind, d.target) != (proposed.kind, proposed.target):
+                break  # later labels assumed the proposed reading: classify the rest again
+        return True
 
     @atomic
     def apply(self, msg: Message, d: Decision, latency_ms: float = 0.0) -> None:

@@ -16,6 +16,19 @@ OTHER_MENTION_RE = re.compile(r"(?<![\w@])@(?!chorus\b|agent\b)\w+", re.IGNORECA
 CANCEL_RE = re.compile(r"\b(never\s?mind|cancel that|forget it|scrap that)\b", re.IGNORECASE)
 
 
+_FILLER_RE = re.compile(r"@chorus\b|@agent\b|\b(?:actually|ok|okay|oh|ah|please|pls|sorry|chorus)\b|[^\w\s]", re.IGNORECASE)
+
+
+def _bare_cancel(text: str) -> bool:
+    """The message is little more than the cancel phrase itself ("never mind, cancel that"),
+    so it is not aimed at a person or at one request among several ("never mind Bob, I was
+    thinking of the other one" goes to the classifier)."""
+    if OTHER_MENTION_RE.search(text):
+        return False
+    rest = _FILLER_RE.sub(" ", CANCEL_RE.sub(" ", text))
+    return len(rest.split()) <= 1
+
+
 def _recent_active(state: ChatState, sender: str, now: float, window_s: float) -> list[Request]:
     return [
         r
@@ -37,7 +50,7 @@ def classify(msg: Message, cands: list[Request], state: ChatState, settings: Set
         target: Request | None = None
         if replied is not None:
             target = replied
-        elif msg.mentions_agent or not OTHER_MENTION_RE.search(msg.text):
+        elif msg.mentions_agent or _bare_cancel(msg.text):
             # Addressed to the assistant, or to nobody in particular: with exactly one request
             # of the sender's still in flight, "never mind" can only mean that one.
             mine = senders_active_unsettled(state, msg.sender)

@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     #: Stop a step's running tools the moment its request is amended or ends.
     #: On for live chats; off by default so simulator and mock runs keep the spec's step-boundary timing.
     PREEMPT_TOOLS: bool = False
+    #: Live chats: classify up to this many already-waiting messages in one model call (1 = one at a time).
+    ROUTER_BATCH: int = 1
     AGENT_RESTARTS: int = 2
     MAX_ACTIVE_THREADS_PER_CHAT: int = 8
     MAX_CONCURRENT_LLM: int = 4

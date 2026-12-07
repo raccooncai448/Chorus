@@ -34,8 +34,8 @@ log = logging.getLogger("chorus.api")
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_STATIC = ROOT / "web" / "dist"
 # What a live chat runs with on top of the defaults: real tools can run long, so they are stopped
-# the moment their request changes.
-LIVE_OVERRIDES: dict[str, Any] = {"PREEMPT_TOOLS": True}
+# the moment their request changes, and a burst of waiting messages is classified in one call.
+LIVE_OVERRIDES: dict[str, Any] = {"PREEMPT_TOOLS": True, "ROUTER_BATCH": 10}
 
 
 def _flag(name: str) -> bool:

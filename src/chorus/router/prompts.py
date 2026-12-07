@@ -26,7 +26,7 @@ CLASSIFY_TOOL: dict[str, Any] = {
     },
 }
 
-SYSTEM_PROMPT = """\
+_SYSTEM_TEMPLATE = """\
 You route messages for an assistant named Chorus that lives in a group chat about markets (crypto and US stocks). \
 It is addressed as @Chorus; @agent is an accepted alias and means exactly the same. \
 People in the chat ask @Chorus for things; each thing asked for is tracked as a request with a label \
@@ -196,8 +196,61 @@ New message 49 from User, mentions @Chorus, no reply-to: "@Chorus i asked for ad
 classify: FOLLOW_UP, target R2, 0.9. User refers back to their own hedging request and wants more on that answer.
 </example>
 
+{TAIL}"""
+
+_SINGLE_TAIL = """\
 Call classify exactly once, with nothing else: no explanation. (The sentence after each example's \
 label above is commentary for you, not something you output.)"""
+
+_BATCH_TAIL = """\
+# Several new messages at once
+
+This time you are given several new messages, in the order they arrived, and you classify every \
+one of them with a single call to the classify_batch tool: one entry per message, in the same \
+order, each with the message's seq. Take them strictly in order, and judge each one as if the \
+messages before it in the list had already been handled the way you labelled them. So a message can \
+continue a request that an earlier message in this same list creates: after "@Chorus summarize \
+BTC this week" (seq 4, NEW), the next message from the same person "actually make it 30 days" \
+(seq 5) is AMEND of the request message 4 creates. For such a target write "message 4" (the word \
+message and the seq of the earlier NEW or FOLLOW_UP message). For a request in the candidates \
+list, write its label (R2) as usual. Messages from different people that each make their own \
+complete ask are each NEW, however similar they look: do not chain them together.
+
+Call classify_batch exactly once, with nothing else: no explanation. (The sentence after each \
+example's label above is commentary for you, not something you output.)"""
+
+SYSTEM_PROMPT = _SYSTEM_TEMPLATE.replace("{TAIL}", _SINGLE_TAIL)
+BATCH_SYSTEM_PROMPT = _SYSTEM_TEMPLATE.replace("{TAIL}", _BATCH_TAIL)
+
+CLASSIFY_BATCH_TOOL: dict[str, Any] = {
+    "name": "classify_batch",
+    "description": "Record how each new chat message relates to the assistant's requests, in order.",
+    "strict": True,
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "decisions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "seq": {"type": "integer", "description": "The seq of the message this entry is for"},
+                        "kind": {"type": "string", "enum": ["NEW", "AMEND", "FOLLOW_UP", "CANCEL", "CHATTER"]},
+                        "target": {
+                            "type": ["string", "null"],
+                            "description": 'Request label such as R2, or "message N" for a request an earlier message in this list creates, or null',
+                        },
+                        "confidence": {"type": "number", "description": "0 to 1"},
+                    },
+                    "required": ["seq", "kind", "target", "confidence"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        "required": ["decisions"],
+        "additionalProperties": False,
+    },
+}
 
 _TURN_WORD = {"create": "request", "amend": "update", "dep_changed": "dependency changed"}
 
@@ -285,4 +338,46 @@ def render_user_content(
         "</new_message>"
     )
     parts.append("Classify the new message with the classify tool.")
+    return "\n\n".join(parts)
+
+
+def render_batch_user_content(
+    msgs: list[Message], cands: list[Request], recent: list[Message], answers: dict[str, str] | None = None
+) -> str:
+    """Candidates, the chat just before the batch, then every new message with its routing facts."""
+    now = msgs[-1].t
+    labels = {c.id: c.label for c in cands}
+    in_batch = {m.seq for m in msgs}
+    parts: list[str] = []
+    if cands:
+        body = "\n".join(render_candidate(c, now, (answers or {}).get(c.id)) for c in cands)
+    else:
+        body = "(none: the assistant has no open or recent requests)"
+    parts.append(f"<candidates>\n{body}\n</candidates>")
+    shown = [m for m in recent if m.seq not in in_batch][-RECENT_LIMIT:]
+    body = "\n".join(render_recent(m, labels) for m in shown) if shown else "(none)"
+    parts.append(f"<recent_messages>\n{body}\n</recent_messages>")
+    blocks = []
+    for msg in msgs:
+        target = resolve_reply_to(msg, cands, recent)
+        if msg.reply_to is None:
+            reply = "none"
+        elif target is not None:
+            reply = f"message {msg.reply_to}, which belongs to {target.label}"
+        elif msg.reply_to in in_batch and msg.reply_to < msg.seq:
+            reply = f"message {msg.reply_to}, earlier in this list"
+        else:
+            reply = f"message {msg.reply_to}, which does not belong to any candidate request"
+        own = [c.label for c in cands if belongs_to(c, msg.sender)]
+        blocks.append(
+            f"<message seq=\"{msg.seq}\">\n"
+            f"sender: {msg.sender}\n"
+            f"mentions @Chorus: {'yes' if msg.mentions_agent else 'no'}\n"
+            f"reply-to: {reply}\n"
+            f"candidate requests {msg.sender} has a part in: {', '.join(own) if own else 'none'}\n"
+            f"text: {msg.text}\n"
+            "</message>"
+        )
+    parts.append("<new_messages>\n" + "\n".join(blocks) + "\n</new_messages>")
+    parts.append(f"Classify all {len(msgs)} new messages, in order, with one classify_batch call.")
     return "\n\n".join(parts)
