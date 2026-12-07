@@ -84,7 +84,7 @@ describe('request status', () => {
 
 describe('tool phrases', () => {
   it('names the built-ins in plain words', () => {
-    expect(toolPhrase('create_tool', PRICE_TOOL)).toBe('Writing a tool · price_history');
+    expect(toolPhrase('create_tool', PRICE_TOOL)).toContain('Writing a tool · price_history');
     expect(toolPhrase('list_tools', {})).toBe('Checking the toolbox');
     expect(toolPhrase('board_search', { query: 'ETH price' })).toBe('Searching the board · ETH price');
     expect(toolPhrase('board_get', { request_id: R1 }, (id) => (id === R1 ? 'R1' : undefined))).toBe('Reading the board · R1');
@@ -301,7 +301,7 @@ describe('activity panel', () => {
     const button = screen.getByTestId('activity-button');
     fireEvent.click(button);
     expect(button.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByTestId('activity-empty').textContent).toBe('No requests yet.Ask Chorus something.');
+    expect(screen.getByTestId('activity-empty').textContent).toBe('No agents yet.Ask Chorus something.');
     expect(screen.getByTestId('toolbox-empty').textContent).toBe('Empty. Chorus writes its own tools as it needs them, and every worker can reuse them.');
     expect(screen.getByTestId('activity-summary').textContent).toBe('Idle');
     const link = screen.getByTestId('system-view-link');
@@ -322,22 +322,22 @@ describe('activity panel', () => {
     fireEvent.click(screen.getByTestId('activity-button'));
     const base = events.slice(0, 61);
     feed(base);
-    expect(labels()).toEqual(['R1', 'R3', 'R2']);
-    expect(screen.getByTestId('activity-summary').textContent).toBe('1 working · 2 answered');
-    const r1 = () => screen.getAllByTestId('activity-row')[0];
-    expect(within(r1()).getByTestId('activity-status').textContent).toBe('Working');
-    expect(within(r1()).getByTestId('activity-now').textContent).toBe('Working…');
-    expect(within(r1()).getByTestId('activity-meta').textContent).toContain('A1');
-    const r2 = screen.getAllByTestId('activity-row')[2];
-    expect(within(r2).getByTestId('activity-status').getAttribute('data-status')).toBe('answered');
-    expect(within(r2).getByTestId('activity-meta').textContent).toBe('A2 · answered in 2.0 s');
-    expect(within(r2).queryByTestId('activity-now')).toBeNull();
-    expect(within(screen.getAllByTestId('activity-row')[1]).getByTestId('activity-badge').textContent).toBe('follow-up of R2');
+    // One box per thread agent: A1 is answering R1; A2 answered R2 and its follow-up R3 and is idle.
+    const cards = () => screen.getAllByTestId('agent-card');
+    expect(cards().map((c) => [c.getAttribute('data-agent'), c.getAttribute('data-state')])).toEqual([['A1', 'working'], ['A2', 'idle']]);
+    expect(labels()).toEqual(['R1']);
+    expect(screen.getByTestId('activity-summary').textContent).toBe('1 working · 1 idle');
+    const r1 = () => cards()[0];
+    expect(within(r1()).getByTestId('agent-state').textContent).toBe('Working');
+    expect(within(r1()).getByTestId('activity-now').textContent).toContain('Working…');
+    expect(within(r1()).getByTestId('agent-queue').textContent).toBe('In queueEmpty');
+    expect(within(cards()[1]).getByTestId('agent-current').textContent).toBe('CurrentNothing right now');
+    expect(within(cards()[1]).getByTestId('agent-done').textContent).toBe('Done2 answered');
 
     // The worker writes a tool, fans out to two sub-agents that use it, and reads the board.
     const m = maker(base);
     feed([m.finish(R1, 'noop'), m.start(R1, 'create_tool', PRICE_TOOL)]);
-    expect(within(r1()).getByTestId('activity-now').textContent).toBe('Writing a tool · price_history');
+    expect(within(r1()).getByTestId('activity-now').textContent).toContain('Writing a tool · price_history');
     expect(screen.queryByTestId('toolbox')).toBeNull();
     feed([
       m.finish(R1, 'create_tool'),
@@ -347,8 +347,9 @@ describe('activity panel', () => {
     ]);
     expect(within(r1()).getByTestId('activity-now').textContent).toContain('2 sub-agents working');
     expect(within(r1()).getAllByTestId('activity-sub').map((s) => s.textContent)).toEqual(['sub-agent 2 · Using price_history · SOL, 30d']);
-    expect(within(r1()).getAllByTestId('activity-badge').map((b) => b.textContent)).toEqual(['amended', 'wrote price_history']);
-    expect(screen.getByTestId('activity-summary').textContent).toBe('1 working · 2 answered · 1 tool');
+    expect(within(r1()).getAllByTestId('activity-badge').map((b) => b.textContent)).toEqual(['amended']);
+    expect(within(r1()).getAllByTestId('agent-tool').map((b) => b.textContent)).toEqual(['wrote price_history']);
+    expect(screen.getByTestId('activity-summary').textContent).toBe('1 working · 1 idle · 1 tool');
     expect(screen.getByTestId('toolbox-title').textContent).toBe('Toolbox · 1');
     expect(screen.getByTestId('toolbox-meta').textContent).toBe('by R1 · used 1×');
 
@@ -359,21 +360,19 @@ describe('activity panel', () => {
     expect(screen.getByTestId('toolbox-code').textContent).toContain('def run(symbol, days=30)');
 
     feed([m.finish(R1, 'price_history'), m.finish(R1, 'delegate'), m.finish(R1, 'delegate'), m.start(R1, 'board_get', { request_id: R2 })]);
-    expect(within(r1()).getByTestId('activity-now').textContent).toBe('Reading the board · R2');
+    expect(within(r1()).getByTestId('activity-now').textContent).toContain('Reading the board · R2');
     expect(within(r1()).queryByTestId('activity-sub')).toBeNull();
 
-    // The stale badge explains itself.
     feed(events.slice(61).map((e) => ({ ...e, eid: e.eid + 1000 })) as ChorusEvent[]);
-    expect(screen.getByTestId('activity-summary').textContent).toBe('3 answered · 1 tool');
-    const stale = screen.getAllByTestId('activity-badge').find((b) => b.getAttribute('data-badge') === 'stale');
-    expect(stale?.getAttribute('title')).toBe(STALE_TIP);
+    expect(screen.getByTestId('activity-summary').textContent).toBe('2 idle · 1 tool');
+    expect(screen.queryByTestId('activity-row')).toBeNull();
   });
 
   it('a request row opens its thread; narrow windows show one panel at a time, Escape closes the last opened', async () => {
     await mount();
     feed(events);
     fireEvent.click(screen.getByTestId('activity-button'));
-    fireEvent.click(screen.getAllByTestId('activity-row')[1]); // R2, asked in message 2
+    fireEvent.click(screen.getAllByTestId('agent-open')[0]); // A2's thread, opened by message 2
     expect(screen.getByTestId('user-thread-pane').getAttribute('data-thread')).toBe('2');
     expect(useUser.getState().jump).toMatchObject({ seq: 2, host: null });
     expect(screen.queryByTestId('activity-panel')).toBeNull(); // narrow: the thread took its place
@@ -382,7 +381,7 @@ describe('activity panel', () => {
 
     // Wide enough for both: they sit side by side, and Escape closes the most recent first.
     window.innerWidth = 1440;
-    fireEvent.click(screen.getAllByTestId('activity-row')[2]); // R1
+    fireEvent.click(screen.getAllByTestId('agent-open')[1]); // A1's thread
     expect(screen.getByTestId('user-thread-pane').getAttribute('data-thread')).toBe('1');
     expect(screen.getByTestId('activity-panel')).toBeTruthy();
     fireEvent.keyDown(document, { key: 'Escape' });

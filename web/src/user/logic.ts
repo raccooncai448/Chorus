@@ -515,6 +515,84 @@ export function activityRows(st: UIState, work: Work, tb?: Toolbox): ActivityRow
   return [...rows.filter((r) => isInFlight(r.status)), ...rows.filter((r) => !isInFlight(r.status))];
 }
 
+export type AgentState = 'working' | 'idle' | 'retired' | 'starting';
+export const AGENT_STATE_LABEL: Record<AgentState, string> = { working: 'Working', idle: 'Idle', retired: 'Retired', starting: 'Starting' };
+
+/** One card per thread: the main agent that owns it and where its requests stand. */
+export interface AgentCard {
+  threadId: string;
+  /** The agent that owns the thread now (or owned it last), e.g. "A2". */
+  agent: string | null;
+  state: AgentState;
+  /** Who started the thread, and what it opened with. */
+  owner: string;
+  topic: string;
+  /** The request whose message opened the thread (for opening it). */
+  rootId: string;
+  /** The request being answered right now. */
+  current: ActivityRow | null;
+  /** Requests in this thread waiting their turn, oldest first. */
+  queue: ActivityRow[];
+  answered: number;
+  /** Cancelled or failed. */
+  closed: number;
+  wrote: string[];
+  reused: string[];
+}
+
+const toolBadge = (b: Badge) => b.key.startsWith('wrote:') || b.key.startsWith('reused:');
+
+export function agentCards(st: UIState, work: Work, tb?: Toolbox): AgentCard[] {
+  const rows = new Map(activityRows(st, work, tb).map((r) => [r.id, r]));
+  const threads: string[] = [];
+  const byThread: Record<string, ActivityRow[]> = {};
+  for (const id of st.requestIds) {
+    const t = st.requests[id].thread_id;
+    if (!byThread[t]) {
+      byThread[t] = [];
+      threads.push(t);
+    }
+    byThread[t].push(rows.get(id) as ActivityRow);
+  }
+  const cards = threads.map((threadId): AgentCard => {
+    const mine = byThread[threadId];
+    const agents = st.agentIds.map((id) => st.agents[id]).filter((a) => a.thread_id === threadId);
+    const agent = agents.find((a) => a.live) ?? agents[agents.length - 1] ?? null;
+    const flying = mine.filter((r) => isInFlight(r.status));
+    const current = flying.find((r) => agent?.live && agent.current_request === r.id) ?? flying.find((r) => r.status !== 'queued') ?? null;
+    const queue = flying.filter((r) => r !== current);
+    const state: AgentState = !agent ? 'starting' : !agent.live ? (flying.length ? 'starting' : 'retired') : current ? 'working' : 'idle';
+    const names = (prefix: string) => [...new Set(mine.flatMap((r) => r.badges.filter((b) => b.key.startsWith(prefix)).map((b) => b.key.slice(prefix.length))))];
+    const wrote = names('wrote:');
+    return {
+      threadId,
+      agent: agent?.id ?? null,
+      state,
+      owner: mine[0].requester,
+      topic: mine[0].title,
+      rootId: mine[0].id,
+      current: current && { ...current, badges: current.badges.filter((b) => !toolBadge(b)) },
+      queue,
+      answered: mine.filter((r) => r.status === 'answered').length,
+      closed: mine.filter((r) => r.status === 'cancelled' || r.status === 'failed').length,
+      wrote,
+      reused: names('reused:').filter((n) => !wrote.includes(n)),
+    };
+  });
+  cards.reverse();
+  const busy = (c: AgentCard) => c.current !== null || c.queue.length > 0;
+  return [...cards.filter(busy), ...cards.filter((c) => !busy(c))];
+}
+
+/** "2 agents working · 1 idle · 3 tools". */
+export function agentSummary(cards: AgentCard[], tb?: Toolbox): string {
+  const working = cards.filter((c) => c.state === 'working' || c.state === 'starting').length;
+  const idle = cards.filter((c) => c.state === 'idle').length;
+  const tools = tb ? Object.keys(tb.tools).length : 0;
+  const parts = [working > 0 ? `${working} working` : '', idle > 0 ? `${idle} idle` : '', tools > 0 ? `${tools} tool${tools === 1 ? '' : 's'}` : ''].filter(Boolean);
+  return parts.join(' · ') || 'Idle';
+}
+
 /** The panel's one-line summary: "3 working · 12 answered · 3 tools". */
 export function activitySummary(st: UIState, tb?: Toolbox): string {
   let working = 0;

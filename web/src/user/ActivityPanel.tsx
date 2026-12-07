@@ -1,42 +1,11 @@
-// The Activity panel: a quiet, live view of what Chorus is doing, one row per
-// request. Everything here is derived from the events the user view already folds.
+// The Activity panel: a quiet, live view of what Chorus is doing, one box per
+// thread agent. Everything here is derived from the events the user view already folds.
 import { useEffect, useMemo, useState } from 'react';
 import { MentionText } from '../components/Mentions';
+import { chatThreads } from '../state/reducer';
 import { Avatar } from './bits';
-import { activityRows, activitySummary, fmtDuration, STATUS_LABEL, toolRows, type ActivityRow, type RequestStatus, type ToolRow } from './logic';
+import { AGENT_STATE_LABEL, agentCards, agentSummary, fmtDuration, toolRows, type ActivityRow, type AgentCard, type AgentState, type ToolRow } from './logic';
 import { useUser } from './store';
-
-const PILL: Record<RequestStatus, string> = {
-  queued: 'bg-ink-100 text-ink-600',
-  working: 'bg-accent-50 text-accent-700',
-  updating: 'bg-accent-50 text-accent-700',
-  answered: 'bg-emerald-50 text-emerald-700',
-  cancelled: 'bg-ink-100 text-ink-400',
-  failed: 'bg-red-50 text-red-700',
-};
-
-function StatusPill({ status }: { status: RequestStatus }) {
-  return (
-    <span
-      data-testid="activity-status"
-      data-status={status}
-      className={`inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-2 text-[11.5px] font-semibold leading-none ${PILL[status]}`}
-    >
-      {status === 'working' && <span className="u-pulse h-1.5 w-1.5 rounded-full bg-accent-500" aria-hidden />}
-      {status === 'updating' && (
-        <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="u-pulse">
-          <path d="M10 6a4 4 0 1 1-1.2-2.850M10 1.800v2.400H7.600" />
-        </svg>
-      )}
-      {status === 'answered' && (
-        <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.800" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M2.500 6.300l2.300 2.300 4.700-5" />
-        </svg>
-      )}
-      {STATUS_LABEL[status]}
-    </span>
-  );
-}
 
 /** Re-render on a timer while something is in flight, so elapsed times move. */
 function useClock(running: boolean): number {
@@ -50,65 +19,116 @@ function useClock(running: boolean): number {
   return now;
 }
 
-function RequestRow({ row, now, active, onOpen }: { row: ActivityRow; now: number; active: boolean; onOpen: () => void }) {
-  const live = row.since !== null;
-  const done = row.status === 'cancelled' || row.status === 'failed';
-  const time = live ? `${row.status === 'queued' ? 'waiting ' : ''}${fmtDuration(now - (row.since ?? now))}` : row.answeredMs !== null ? `answered in ${fmtDuration(row.answeredMs, true)}` : null;
-  const meta = [row.agent, time].filter(Boolean);
+const AGENT_PILL: Record<AgentState, string> = {
+  working: 'bg-accent-50 text-accent-700',
+  starting: 'bg-accent-50 text-accent-700',
+  idle: 'bg-emerald-50 text-emerald-700',
+  retired: 'bg-ink-100 text-ink-500',
+};
+const AGENT_TIP: Record<AgentState, string> = {
+  working: 'Answering a request in this thread right now',
+  starting: 'A request is waiting for this thread\u2019s agent to pick it up',
+  idle: 'Nothing to do. Still holds this thread\u2019s context, so a follow-up is picked up straight away',
+  retired: 'Shut down after the thread went quiet. A new message here starts a fresh agent, briefed from the board',
+};
+const fieldName = 'w-[58px] shrink-0 pt-px text-[11px] font-semibold uppercase tracking-wide text-ink-400';
+
+function RequestLine({ row, onOpen }: { row: ActivityRow; onOpen: () => void }) {
   return (
-    <li>
-      <button
-        type="button"
-        data-testid="activity-row"
-        data-request={row.label}
-        data-active={active || undefined}
-        onClick={onOpen}
-        title="Open thread"
-        className={`block w-full rounded-lg px-3 py-2.5 text-left transition-colors duration-150 ${active ? 'bg-accent-50/70' : 'hover:bg-ink-50'}`}
-      >
+    <button type="button" data-testid="activity-row" data-request={row.label} onClick={onOpen} title="Open thread" className="flex w-full min-w-0 items-center gap-1.5 text-left hover:underline">
+      <span className="shrink-0 rounded-[4px] bg-ink-100 px-1 font-mono text-[11px] font-semibold leading-[18px] text-ink-600">{row.label}</span>
+      <span className="min-w-0 flex-1 truncate text-[13px] leading-5 text-ink-700" data-testid="activity-title">
+        <MentionText text={row.title} />
+      </span>
+    </button>
+  );
+}
+
+function AgentBox({ card, now, active, onOpen }: { card: AgentCard; now: number; active: boolean; onOpen: (rid: string) => void }) {
+  const cur = card.current;
+  const done = [card.answered > 0 ? `${card.answered} answered` : '', card.closed > 0 ? `${card.closed} closed` : ''].filter(Boolean).join(' · ');
+  const tools = [...card.wrote.map((n) => `wrote ${n}`), ...card.reused.map((n) => `reused ${n}`)];
+  return (
+    <li data-testid="agent-card" data-agent={card.agent ?? ''} data-state={card.state} data-active={active || undefined} className={`rounded-lg border px-3 py-2.5 ${active ? 'border-accent-200 bg-accent-50/40' : 'border-ink-200 bg-white'}`}>
+      <button type="button" data-testid="agent-open" onClick={() => onOpen(card.rootId)} title="Open thread" className="block w-full text-left">
         <span className="flex h-5 items-center gap-1.5">
-          <span className="rounded-[4px] bg-ink-100 px-1 font-mono text-[11px] font-semibold leading-[18px] text-ink-600">{row.label}</span>
-          <Avatar name={row.requester} isAgent={false} size={16} />
-          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink-800">{row.requester}</span>
-          <StatusPill status={row.status} />
-        </span>
-        <span className={`mt-1 block truncate text-[13.5px] leading-5 ${done ? 'text-ink-400' : 'text-ink-700'}`} data-testid="activity-title">
-          <MentionText text={row.title} />
-        </span>
-        {row.now && (
-          <span className="mt-1 block" data-testid="activity-now">
-            <span className="flex items-center gap-1.5 text-[12.5px] font-medium leading-5 text-accent-700">
-              <span className="u-spinner shrink-0" aria-hidden />
-              <span className="min-w-0 truncate">{row.now.text}</span>
-            </span>
-            {row.now.subs.length > 0 && (
-              <span className="ml-[5px] mt-0.5 block border-l border-accent-200 pl-3">
-                {row.now.subs.map((s) => (
-                  <span key={s.key} data-testid="activity-sub" className="block truncate text-[12px] leading-[18px] text-ink-500">
-                    {s.text}
-                  </span>
-                ))}
-              </span>
-            )}
+          <span className="rounded-[4px] bg-ink-800 px-1.5 font-mono text-[11px] font-semibold leading-[18px] text-white" data-testid="agent-id">
+            {card.agent ? `Agent ${card.agent}` : 'Agent'}
           </span>
-        )}
-        {(meta.length > 0 || row.badges.length > 0) && (
-          <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] leading-[18px] text-ink-400" data-testid="activity-meta">
-            {meta.length > 0 && <span className="tabular-nums">{meta.join(' · ')}</span>}
-            {row.badges.map((b) => (
-              <span
-                key={b.key}
-                data-testid="activity-badge"
-                data-badge={b.key}
-                title={b.tip}
-                className={`rounded-[4px] border border-ink-200 px-1 leading-4 text-ink-500 ${b.tip ? 'cursor-help' : ''}`}
-              >
-                {b.text}
-              </span>
-            ))}
+          <Avatar name={card.owner} isAgent={false} size={16} />
+          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink-800">{card.owner}&rsquo;s thread</span>
+          <span data-testid="agent-state" title={AGENT_TIP[card.state]} className={`inline-flex h-5 shrink-0 cursor-help items-center gap-1 rounded-full px-2 text-[11.5px] font-semibold leading-none ${AGENT_PILL[card.state]}`}>
+            {card.state === 'working' && <span className="u-pulse h-1.5 w-1.5 rounded-full bg-accent-500" aria-hidden />}
+            {AGENT_STATE_LABEL[card.state]}
           </span>
-        )}
+        </span>
+        <span className="mt-1 block truncate text-[13px] leading-5 text-ink-500" data-testid="agent-topic">
+          <MentionText text={card.topic} />
+        </span>
       </button>
+      <dl className="mt-2 space-y-1.5 border-t border-ink-100 pt-2">
+        <div className="flex gap-2" data-testid="agent-current">
+          <dt className={fieldName}>Current</dt>
+          <dd className="min-w-0 flex-1">
+            {cur ? (
+              <>
+                <RequestLine row={cur} onOpen={() => onOpen(cur.id)} />
+                {cur.now && (
+                  <span className="mt-0.5 block" data-testid="activity-now">
+                    <span className="flex items-center gap-1.5 text-[12.5px] font-medium leading-5 text-accent-700">
+                      <span className="u-spinner shrink-0" aria-hidden />
+                      <span className="min-w-0 flex-1 truncate">{cur.now.text}</span>
+                      {cur.since !== null && <span className="shrink-0 font-normal tabular-nums text-ink-400">{fmtDuration(now - cur.since)}</span>}
+                    </span>
+                    {cur.now.subs.length > 0 && (
+                      <span className="ml-[5px] mt-0.5 block border-l border-accent-200 pl-3">
+                        {cur.now.subs.map((s) => (
+                          <span key={s.key} data-testid="activity-sub" className="block truncate text-[12px] leading-[18px] text-ink-500">
+                            {s.text}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </span>
+                )}
+                {cur.badges.length > 0 && (
+                  <span className="mt-1 flex flex-wrap gap-1 text-[11.5px] leading-4 text-ink-500">
+                    {cur.badges.map((b) => (
+                      <span key={b.key} data-testid="activity-badge" data-badge={b.key} title={b.tip} className={`rounded-[4px] border border-ink-200 px-1 ${b.tip ? 'cursor-help' : ''}`}>
+                        {b.text}
+                      </span>
+                    ))}
+                  </span>
+                )}
+              </>
+            ) : (
+              <span className="text-[13px] leading-5 text-ink-400">Nothing right now</span>
+            )}
+          </dd>
+        </div>
+        <div className="flex gap-2" data-testid="agent-queue">
+          <dt className={fieldName}>In queue</dt>
+          <dd className="min-w-0 flex-1 space-y-0.5">
+            {card.queue.length === 0 ? <span className="text-[13px] leading-5 text-ink-400">Empty</span> : card.queue.map((r) => <RequestLine key={r.id} row={r} onOpen={() => onOpen(r.id)} />)}
+          </dd>
+        </div>
+        <div className="flex gap-2" data-testid="agent-done">
+          <dt className={fieldName}>Done</dt>
+          <dd className="min-w-0 flex-1 text-[13px] leading-5 tabular-nums text-ink-600">{done || <span className="text-ink-400">None yet</span>}</dd>
+        </div>
+        {tools.length > 0 && (
+          <div className="flex gap-2" data-testid="agent-tools">
+            <dt className={fieldName}>Tools</dt>
+            <dd className="flex min-w-0 flex-1 flex-wrap gap-1 pt-0.5 text-[11.5px] leading-4 text-ink-500">
+              {tools.map((t) => (
+                <span key={t} data-testid="agent-tool" className="rounded-[4px] border border-ink-200 px-1 font-mono">
+                  {t}
+                </span>
+              ))}
+            </dd>
+          </div>
+        )}
+      </dl>
     </li>
   );
 }
@@ -170,9 +190,10 @@ export default function ActivityPanel() {
   const chatId = useUser((s) => s.chatId);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   useEffect(() => setExpanded({}), [chatId]);
-  const rows = useMemo(() => (open ? activityRows(st, work, toolbox) : []), [open, st, work, toolbox]);
+  const cards = useMemo(() => (open ? agentCards(st, work, toolbox) : []), [open, st, work, toolbox]);
+  const rootOf = useMemo(() => chatThreads(st).rootOf, [st]);
   const tools = useMemo(() => (open ? toolRows(st, toolbox) : []), [open, st.requests, toolbox]); // eslint-disable-line react-hooks/exhaustive-deps
-  const now = useClock(open && rows.some((r) => r.since !== null));
+  const now = useClock(open && cards.some((c) => c.current !== null));
   if (!open) return null;
 
   return (
@@ -181,7 +202,7 @@ export default function ActivityPanel() {
         <div className="min-w-0 leading-tight">
           <h2 className="text-[15px] font-bold tracking-tight text-ink-900">Activity</h2>
           <div className="truncate text-[12px] tabular-nums text-ink-500" data-testid="activity-summary" aria-live="polite">
-            {activitySummary(st, toolbox)}
+            {agentSummary(cards, toolbox)}
           </div>
         </div>
         <button
@@ -198,17 +219,19 @@ export default function ActivityPanel() {
         </button>
       </header>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        <h3 className={`${sectionTitle} pt-3.5`}>Requests</h3>
-        {rows.length === 0 ? (
+        <h3 className={`${sectionTitle} pt-3.5`}>Agents{cards.length > 0 && <span className="font-medium tabular-nums"> · {cards.length}</span>}</h3>
+        <p className="px-3 pb-2 text-[12px] leading-[17px] text-ink-400">One agent per thread. Threads run in parallel; requests inside a thread are answered one at a time.</p>
+        {cards.length === 0 ? (
           <div className="px-3 pb-2 pt-1" data-testid="activity-empty">
-            <p className="text-[13.5px] font-semibold leading-5 text-ink-700">No requests yet.</p>
+            <p className="text-[13.5px] font-semibold leading-5 text-ink-700">No agents yet.</p>
             <p className="text-[13px] leading-5 text-ink-500">Ask Chorus something.</p>
           </div>
         ) : (
-          <ul className="space-y-px" data-testid="activity-requests">
-            {rows.map((row) => (
-              <RequestRow key={row.id} row={row} now={now} active={thread !== null && thread === row.origin} onOpen={() => openRequest(row.id)} />
-            ))}
+          <ul className="space-y-2 px-1" data-testid="activity-agents">
+            {cards.map((c) => {
+              const origin = st.requests[c.rootId]?.origin_seq;
+              return <AgentBox key={c.threadId} card={c} now={now} active={thread !== null && origin !== undefined && thread === (rootOf[origin] ?? origin)} onOpen={openRequest} />;
+            })}
           </ul>
         )}
         <h3 className={`${sectionTitle} mt-3 border-t border-ink-100 pt-4`} data-testid="toolbox-title">
