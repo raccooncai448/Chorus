@@ -49,6 +49,8 @@ class LLMClassifier:
         self.effort = effort
         self.system_prompt = system_prompt
         self.last_usage: Any = None
+        #: Optional: the text of the answer last posted for a request, shown with the candidate.
+        self.answer_for: Any = None
 
     def request_params(self, msg: Message, cands: list[Request], recent: list[Message]) -> dict[str, Any]:
         params: dict[str, Any] = {
@@ -59,11 +61,21 @@ class LLMClassifier:
             "tools": [CLASSIFY_TOOL],
             "tool_choice": {"type": "tool", "name": CLASSIFY_TOOL["name"], "disable_parallel_tool_use": True},
             "thinking": {"type": "disabled"},
-            "messages": [{"role": "user", "content": render_user_content(msg, cands, recent)}],
+            "messages": [{"role": "user", "content": render_user_content(msg, cands, recent, self._answers(cands))}],
         }
         if self.effort:
             params["output_config"] = {"effort": self.effort}
         return params
+
+    def _answers(self, cands: list[Request]) -> dict[str, str]:
+        if self.answer_for is None:
+            return {}
+        out: dict[str, str] = {}
+        for c in cands:
+            text = self.answer_for(c)
+            if text:
+                out[c.id] = text
+        return out
 
     async def classify(self, msg: Message, cands: list[Request], recent: list[Message]) -> Decision:
         response = await self.client.messages.create(**self.request_params(msg, cands, recent))

@@ -72,8 +72,9 @@ def test_assistant_mentions_chorus_and_the_legacy_agent_alias():
     for text in ("@Chorus DOGE price?", "@agent DOGE price?"):
         m = message(t, "Dave", text)
         assert m.mentions_agent
-        d = rules.classify(m, cands(t), t.state, S, 10.0)
-        assert d is not None and d.kind == Kind.NEW  # R3
+        assert rules.classify(m, cands(t), t.state, S, 10.0) is None  # requests exist: the classifier decides
+        d = rules.classify(m, [], t.state, S, 10.0)
+        assert d is not None and d.kind == Kind.NEW  # R3: nothing on the board yet
         assert HeuristicClassifier(t.state).decide(message(t, "Dave", text.replace("DOGE price?", "hello"))).kind == Kind.NEW
 
 
@@ -86,17 +87,18 @@ RULE_CASES = [
     ("no R1: own request too old", "Alice", "what a day", None, 2.0 + 46.0, None, None),
     ("R1 blocked by a recent own request", "Alice", "make it 30 days", None, 10.0, None, None),
     ("R1 blocked by reply-to a request", "Dave", "include ETH too", 1, 10.0, None, None),
-    ("R1 blocked by @agent (then R3)", "Dave", "@agent DOGE price?", None, 10.0, Kind.NEW, None),
+    ("addressed with requests on the board: classifier", "Dave", "@agent DOGE price?", None, 10.0, None, None),
     ("R2 cancel by reply-to from the requester", "Bob", "never mind", 2, 10.0, Kind.CANCEL, "R2"),
     ("R2 cancel pattern variants", "Bob", "ah forget it", 2, 10.0, Kind.CANCEL, "R2"),
     ("R2 nevermind as one word", "Bob", "Nevermind!", 2, 10.0, Kind.CANCEL, "R2"),
     ("R2 @agent cancel with exactly one open request", "Bob", "@agent cancel that", None, 10.0, Kind.CANCEL, "R2"),
     ("R2 not by a non-requester", "Dave", "never mind", 2, 10.0, None, None),
-    ("R2 not without reply-to or @agent", "Bob", "never mind", None, 10.0, None, None),
+    ("R2 bare cancel with exactly one open request", "Bob", "never mind", None, 10.0, Kind.CANCEL, "R2"),
+    ("R2 not when aimed at another person", "Bob", "@Dave never mind", None, 10.0, None, None),
     ("R2 not when @agent but nothing open", "Alice", "@agent scrap that", None, 10.0, None, None),
     ("R2 not for an already cancelled target", "Carol", "never mind", 4, 10.0, None, None),
-    ("R3 addressed, nothing recent", "Dave", "@agent what's SOL at?", None, 10.0, Kind.NEW, None),
-    ("R3 addressed after own request went quiet", "Alice", "@agent AVAX price?", None, 100.0, Kind.NEW, None),
+    ("no R3: addressed, nothing recent, older threads exist", "Dave", "@agent what's SOL at?", None, 10.0, None, None),
+    ("no R3: addressed after own request went quiet", "Alice", "@agent AVAX price?", None, 100.0, None, None),
     ("R3 blocked by a recent own request", "Alice", "@agent and ETH", None, 10.0, None, None),
     ("R3 blocked by reply-to", "Dave", "@agent what about this", 3, 10.0, None, None),
 ]
@@ -284,7 +286,7 @@ def test_reply_chain_resolves_through_unrouted_messages():
 def test_reply_target_is_a_candidate_however_old():
     t, r1, _r2, _r3 = world()
     old = Board(t.state).candidates(10_000.0, S.CANDIDATE_WINDOW_S)
-    assert all(c.id != r1 for c in old)  # R1 was answered long ago
+    assert any(c.id == r1 for c in old)  # answered long ago, still reachable as its thread's latest request
     m = message(t, "Dave", "and for SOL?", reply_to=3)
     d = validate(Decision(Kind.FOLLOW_UP, r1, 0.9, "x", "model"), m, old, t.state, S)
     assert (d.kind, d.target) == (Kind.FOLLOW_UP, r1)

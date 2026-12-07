@@ -7,6 +7,7 @@ from chorus.state import Message, Request
 
 TURN_CHARS = 200
 RECENT_CHARS = 300
+ANSWER_CHARS = 240
 RECENT_LIMIT = 6
 
 CLASSIFY_TOOL: dict[str, Any] = {
@@ -107,7 +108,10 @@ FOLLOW_UP costs one extra reply, while a wrong AMEND silently changes someone's 
 # CANCEL
 
 Only the requester can cancel their own request ("never mind", "cancel that", "forget it", \
-"scrap that"). If someone else says it, or it is not clear which request is meant, it is not a \
+"scrap that"). They do not need to reply to it or mention @Chorus: when the sender has one \
+request still being worked on, a bare "never mind, cancel that" withdraws that request; when they \
+have several, it withdraws the one they asked for most recently, unless the message says otherwise. \
+If someone else says it, or the sender has nothing in progress, it is not a \
 CANCEL: treat it as CHATTER. "Never mind" aimed at another person rather than at a request is \
 CHATTER too.
 
@@ -118,6 +122,19 @@ to, if the reply-to hint names one; then the sender's own request that the messa
 continues; then the most recently active request it could refer to. If the message needs a target \
 and no candidate fits, it is NEW when it is an ask for the assistant (see question 1) and CHATTER \
 when it is not.
+
+# Picking an older thread back up
+
+The candidates include older requests that were answered a while ago, each with the start of the \
+answer Chorus gave. A message does not have to be a reply to continue one of them: when it refers \
+back to earlier work ("you gave me hedging advice earlier, can you expand on it", "go deeper on \
+the BTC drawdown numbers from before", "redo that ETH comparison with 90 days"), it is FOLLOW_UP \
+with that request as target (or AMEND, if it corrects that answer), however long ago it was and \
+whether or not it mentions @Chorus. Match on what was asked and what was answered, and prefer the \
+sender's own requests. Age alone is never a reason to call such a message NEW. But a question that \
+is complete in itself is still NEW even if an old request covered a similar topic: only a message \
+that needs the earlier request or its answer to make sense continues it. If it clearly refers \
+back to something but you cannot tell which request, choose NEW and lower your confidence.
 
 # Replies
 
@@ -166,6 +183,12 @@ New message 3 from Alice, no mention, replies to message 1, which belongs to R1:
 classify: CANCEL, target R1, 0.97. The requester withdraws her own request.
 </example>
 
+<example>
+Candidates: R2 (User, answered, last activity 900 s ago) "should we hedge the BTC long with SOL or AVAX shorts?" Chorus answered: "A SOL short is the closer hedge: its 30-day correlation with BTC is..."; R7 (Dave, answered) "what's AVAX's 7 day realised vol?"
+New message 49 from User, mentions @Chorus, no reply-to: "@Chorus i asked for advice on hedging the BTC long earlier, can you expand on it a bit more"
+classify: FOLLOW_UP, target R2, 0.9. User refers back to their own hedging request and wants more on that answer.
+</example>
+
 Call classify exactly once. Keep the reason to one short sentence."""
 
 _TURN_WORD = {"create": "request", "amend": "update", "dep_changed": "dependency changed"}
@@ -196,12 +219,14 @@ def resolve_reply_to(msg: Message, cands: list[Request], recent: list[Message]) 
     return None
 
 
-def render_candidate(req: Request, now: float) -> str:
+def render_candidate(req: Request, now: float, answer: str | None = None) -> str:
     idle = max(0, round(now - req.updated_t))
     lines = [f"{req.label} | requester: {req.requester} | phase: {req.phase} | last activity: {idle} s ago"]
     for t in req.turns:
         word = _TURN_WORD.get(t.kind, t.kind)
         lines.append(f"  - message {t.seq}, {t.sender}, {word}: {_clip(t.text, TURN_CHARS)}")
+    if answer:
+        lines.append(f"  - Chorus answered: {_clip(answer, ANSWER_CHARS)}")
     return "\n".join(lines)
 
 
@@ -215,14 +240,16 @@ def render_recent(m: Message, labels: dict[str, str]) -> str:
     return f"[{m.seq}] {who}{reply}: {_clip(m.text, RECENT_CHARS)}"
 
 
-def render_user_content(msg: Message, cands: list[Request], recent: list[Message]) -> str:
+def render_user_content(
+    msg: Message, cands: list[Request], recent: list[Message], answers: dict[str, str] | None = None
+) -> str:
     """Candidates, the last six chat messages, then the new message with its routing facts."""
     now = msg.t
     labels = {c.id: c.label for c in cands}
     parts: list[str] = []
 
     if cands:
-        body = "\n".join(render_candidate(c, now) for c in cands)
+        body = "\n".join(render_candidate(c, now, (answers or {}).get(c.id)) for c in cands)
     else:
         body = "(none: the assistant has no open or recent requests)"
     parts.append(f"<candidates>\n{body}\n</candidates>")

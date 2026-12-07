@@ -57,7 +57,7 @@ MAX_TEXT = 600
 MAX_TOKENS = 300
 CALL_TIMEOUT_S = 30.0
 REPLY_DELAY_S = (1.5, 4.0)
-IDLE_S = {"high": (8.0, 20.0)}
+IDLE_S = {"high": (2.0, 5.0)}
 TYPING_S = 1.0
 BACKOFF_MAX_S = 60.0
 MAX_ATTEMPTS = 3
@@ -85,11 +85,14 @@ LEVEL_NOTES = {
         "given them something to do (see Assigned work)."
     ),
     "high": (
-        "A busy desk channel. Everyone is working on their own things and talking about it: they ask "
+        "A very busy desk channel. Everyone is driving their own piece of work forward and nobody waits to be "
+        "asked: each person proactively starts new lines of work, brings up fresh angles and assets, and "
+        "takes them to @Chorus straight away. They ask "
         "@Chorus for the market data their work needs, react to the answers, sometimes change an ask "
         'right after making it ("actually make it 30 days", "add ETH too"), ask a follow-up, and talk to '
-        "each other and to @User. Most turns somebody has something to say, but not the same person "
-        "every time and not about the same topic for long."
+        "each other and to @User. Almost every turn somebody speaks: pass only when a co-worker message was "
+        "posted in the last couple of seconds. Not the same person every time, and not the same topic for long: "
+        "different people run different threads of work in parallel, and several asks to @Chorus are often open at once."
     ),
 }
 

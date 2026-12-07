@@ -22,7 +22,7 @@ BUILTIN_TOOL_NAMES: tuple[str, ...] = (
 )
 RESERVED_NAMES = frozenset(BUILTIN_TOOL_NAMES) | {"noop", "run", "market", "today", "days_ago", "ticker"}
 ALLOWED_IMPORTS: tuple[str, ...] = (
-    "math", "statistics", "datetime", "json", "re", "itertools", "collections", "functools", "decimal",
+    "math", "statistics", "datetime", "json", "re", "itertools", "collections", "functools", "decimal", "random",
 )
 MAX_CODE_BYTES = 8192
 MAX_DESCRIPTION_CHARS = 600

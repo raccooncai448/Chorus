@@ -22,7 +22,7 @@ requests. Have it compute the statistics itself and return a compact result, not
 near-duplicate. If a tool fails, read the error, fix the code and create it again.
 
 Tool code is Python defining `def run(args)`, run in a sandbox with no network, files or other \
-modules beyond math, statistics, datetime, json, re, itertools, collections, functools, decimal. \
+modules beyond math, statistics, datetime, json, re, itertools, collections, functools, decimal, random. \
 Its one way out is `market(path, params=None)`: a GET on the market-data REST API that returns the \
 decoded JSON and raises ToolError with a readable message on any failure. Also available: today() \
 and days_ago(n) (ISO dates, UTC), ticker(symbol) ('BTC' or 'btc-usd' -> 'X:BTCUSD', 'AAPL' -> 'AAPL').

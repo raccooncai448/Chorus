@@ -44,7 +44,17 @@ class LiveKit:
         return cls(settings, client, live.make_classifier(settings, client))
 
     def classifier_factory(self, rt: ChatRuntime) -> Classifier:
-        return self.classifier
+        if not hasattr(self.classifier, "answer_for"):
+            return self.classifier
+        import copy
+
+        def answer_for(r: Any) -> str | None:
+            m = rt.state.messages.get(r.last_reply_seq) if r.last_reply_seq is not None else None
+            return m.text if m is not None else None
+
+        bound = copy.copy(self.classifier)  # same client and prompt; sees this chat's answers
+        bound.answer_for = answer_for
+        return bound  # type: ignore[no-any-return]
 
     def brain_factory(self, rt: ChatRuntime, agent: Agent) -> Any:
         from chorus import live

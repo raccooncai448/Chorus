@@ -214,6 +214,13 @@ class Board:
             for r in self.state.requests.values()
             if r.status == "active" and (not r.settled or now - r.updated_t <= window_s)
         ]
+        # Every thread stays reachable however old it is, through its latest request: a message
+        # can pick an old thread back up ("expand on what you told me earlier").
+        tips: dict[str, Request] = {}
+        for r in self.state.requests.values():
+            if r.status == "active" and (r.thread_id not in tips or r.origin_seq > tips[r.thread_id].origin_seq):
+                tips[r.thread_id] = r
+        out.extend(t for t in tips.values() if all(t.id != r.id for r in out))
         out.sort(key=lambda r: (-r.updated_t, -r.origin_seq))
         return out[:cap]
 

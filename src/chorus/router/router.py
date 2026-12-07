@@ -24,7 +24,7 @@ if TYPE_CHECKING:  # pragma: no cover
 log = logging.getLogger("chorus.router")
 ACTOR = "router"
 RECENT_N = 6
-CANDIDATE_CAP = 12
+CANDIDATE_CAP = 24
 
 
 def with_turn(r: Request, msg: Message, kind: str) -> Request:

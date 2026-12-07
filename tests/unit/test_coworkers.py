@@ -229,7 +229,8 @@ def test_high_idles_and_budget_of_40_then_quiet_until_user_speaks():
         return gaps
 
     gaps = with_engine(body)
-    assert all(8.0 <= g <= 20.0 + cw.TYPING_S + 0.01 for g in gaps), gaps
+    lo, hi = cw.IDLE_S["high"]
+    assert all(lo <= g <= hi + cw.TYPING_S + 0.01 for g in gaps), gaps
 
 
 def test_pass_posts_nothing():
