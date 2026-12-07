@@ -76,26 +76,92 @@ describe('reducer over the worked example', () => {
     expect(map[3]).toBeUndefined(); // chatter
   });
 
-  it('threads every agent reply under the message that created its request', () => {
+  it("threads every reply, a person's or Chorus's, under the root message", () => {
     const st = fold(events);
     expect(chatThreads(st)).toEqual({
-      main: [1, 2, 3, 5, 6, 8, 10],
-      replies: { 1: [9, 11], 2: [4], 6: [7] },
+      main: [1, 2, 3, 5, 6, 10],
+      // Carol's "include ETH too" (8) replies to message 1, so it sits in that thread with R1's answers
+      replies: { 1: [8, 9, 11], 2: [4], 6: [7] },
+      rootOf: { 4: 2, 7: 6, 8: 1, 9: 1, 11: 1 },
     });
-    // before the correction R1's thread holds one reply; before any reply there is no thread
+    // before the correction R1's thread holds two replies; before any reply there is no thread
     const corrAt = events.findIndex((e) => e.type === 'reply_posted' && e.payload.kind === 'correction');
-    expect(chatThreads(fold(events, corrAt)).replies[1]).toEqual([9]);
+    expect(chatThreads(fold(events, corrAt)).replies[1]).toEqual([8, 9]);
     expect(chatThreads(fold(events, 5)).replies).toEqual({});
   });
 
-  it('keeps an agent message with no host as a main row, and follows reply_to without a request', () => {
+  it('keeps an orphan reply from Chorus as a main row, and follows reply_to without a request', () => {
     const st = fold(events);
     const orphan = { ...st.messages[4], seq: 12, request_id: null, reply_to: null };
     const chained = { ...st.messages[4], seq: 13, request_id: 'gone', reply_to: 9 };
     const withBoth = { ...st, seqs: [...st.seqs, 12, 13], messages: { ...st.messages, 12: orphan, 13: chained } };
     const th = chatThreads(withBoth);
     expect(th.main).toContain(12);
-    expect(th.replies[1]).toEqual([9, 11, 13]);
+    expect(th.replies[1]).toEqual([8, 9, 11, 13]);
+  });
+});
+
+describe('chatThreads (Slack-style grouping)', () => {
+  type M = Parameters<typeof chatThreads>[0]['messages'][number];
+  const m = (seq: number, sender: string, extra: Partial<M> = {}): M => ({
+    chat_id: 'c',
+    seq,
+    sender,
+    is_agent: sender === 'agent',
+    text: `m${seq}`,
+    reply_to: null,
+    mentions_agent: false,
+    request_id: null,
+    version: null,
+    reply_kind: null,
+    t: seq,
+    ...extra,
+  });
+  const chat = (msgs: M[], origins: Record<string, number> = {}) => ({
+    seqs: msgs.map((x) => x.seq),
+    messages: Object.fromEntries(msgs.map((x) => [x.seq, x])),
+    requests: Object.fromEntries(Object.entries(origins).map(([id, origin_seq]) => [id, { id, origin_seq }])) as never,
+  });
+
+  it('is one level deep: a reply to a reply belongs to the root, and stays out of the channel', () => {
+    const th = chatThreads(chat([m(1, 'User'), m(2, 'Alice', { reply_to: 1 }), m(3, 'Bob', { reply_to: 2 }), m(4, 'User', { reply_to: 3 }), m(5, 'Carol')]));
+    expect(th.main).toEqual([1, 5]);
+    expect(th.replies).toEqual({ 1: [2, 3, 4] });
+    expect(th.rootOf).toEqual({ 2: 1, 3: 1, 4: 1 });
+  });
+
+  it("puts every kind of reply from Chorus in the thread of its request's origin root", () => {
+    // 1 asks (q1). 4 is a follow-up asked inside the thread (q2, origin 4). 7 cancels q2 from the channel.
+    const th = chatThreads(
+      chat(
+        [
+          m(1, 'User'),
+          m(2, 'agent', { request_id: 'q1', reply_to: 1, reply_kind: 'answer' }),
+          m(3, 'agent', { request_id: 'q1', reply_to: 2, reply_kind: 'correction' }),
+          m(4, 'Alice', { reply_to: 2 }),
+          m(5, 'agent', { request_id: 'q2', reply_to: 4, reply_kind: 'answer' }),
+          m(6, 'agent', { request_id: 'q1', reply_to: 1, reply_kind: 'failure' }),
+          m(7, 'Alice'),
+          m(8, 'agent', { request_id: 'q2', reply_to: 7, reply_kind: 'cancel_ack' }),
+        ],
+        { q1: 1, q2: 4 },
+      ),
+    );
+    expect(th.main).toEqual([1, 7]);
+    expect(th.replies).toEqual({ 1: [2, 3, 4, 5, 6, 8] });
+  });
+
+  it('lists a broadcast reply in the channel as well as in its thread', () => {
+    const th = chatThreads(chat([m(1, 'User'), m(2, 'Alice', { reply_to: 1 }), m(3, 'Bob', { reply_to: 2, broadcast: true }), m(4, 'Carol', { broadcast: true })]));
+    expect(th.main).toEqual([1, 3, 4]);
+    expect(th.replies).toEqual({ 1: [2, 3] });
+    expect(th.rootOf).toEqual({ 2: 1, 3: 1 }); // 4 is top-level: its flag means nothing
+  });
+
+  it('treats a reply to a message it cannot find as top-level, and a reply under an orphan Chorus message as its thread', () => {
+    const th = chatThreads(chat([m(2, 'Alice', { reply_to: 1 }), m(3, 'agent', { request_id: 'gone' }), m(4, 'Bob', { reply_to: 3 })]));
+    expect(th.main).toEqual([2, 3]);
+    expect(th.replies).toEqual({ 3: [4] });
   });
 
   it('raises the stale banner at the refusal and clears it at the next reply', () => {

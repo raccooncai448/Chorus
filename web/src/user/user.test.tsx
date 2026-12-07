@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { matchMentions, MENTION_NAMES, mentionsName } from '../components/Mentions';
 import { chatThreads, initialState, reduce, type UIState } from '../state/reducer';
 import type { ChorusEvent, Message, Request } from '../state/types.gen';
-import { attention, clock, groupRows, threadUnread, titleFor, toastText, typingLine, typists, unreadOf } from './logic';
+import { attention, clock, groupRows, participants, threadUnread, titleFor, toastText, typingLine, typists, unreadOf } from './logic';
 import { resetUserStore, TYPING_MS, useUser } from './store';
 import UserApp from './UserApp';
 
@@ -77,6 +77,7 @@ describe('grouping', () => {
     const threads = chatThreads(st);
     expect(threads.main).toEqual([1, 3, 4, 5, 6]);
     expect(threads.replies).toEqual({ 1: [2] });
+    expect(threads.rootOf).toEqual({ 2: 1 });
     const rows = groupRows(st, threads, (s) => ts[s]);
     // 5 joins 4 (one minute apart); 6 is sixteen minutes later and gets its own header.
     expect(rows).toEqual([
@@ -115,6 +116,39 @@ describe('attention and unread', () => {
     expect(threadUnread(unreadOf(items, {}))).toEqual({ 1: 1 });
     expect(unreadOf(items, { 2: true })).toEqual([{ seq: 3, kind: 'mention', host: null }]);
     expect(threadUnread(unreadOf(items, { 2: true }))).toEqual({});
+  });
+
+  it("flags other people's replies in a thread User started, wherever Chorus's answer was asked for", () => {
+    const st = fold([
+      logged(msg(1, 'User', 'who is covering the close?'), 0),
+      logged(msg(2, 'Alice', 'me'), 1), // top-level chatter: not flagged
+      logged(msg(3, 'Bob', 'i can', { reply_to: 1 }), 2),
+      logged(msg(4, 'User', 'thanks', { reply_to: 3 }), 3), // own message
+      logged(msg(5, 'Carol', '@agent ETH price?', { reply_to: 1 }), 4),
+      requestBy('q5', 'Carol', 5),
+      logged(msg(6, 'agent', 'ETH is 3,410.', { request_id: 'q5', reply_to: 5, reply_kind: 'answer' }), 5),
+      logged(msg(7, 'Dave', 'unrelated', { reply_to: 2 }), 6), // Alice's thread
+      logged(msg(8, 'Dave', 'for the channel too', { reply_to: 1, broadcast: true }), 7),
+    ]);
+    const threads = chatThreads(st);
+    expect(threads.main).toEqual([1, 2, 8]);
+    expect(threads.replies).toEqual({ 1: [3, 4, 5, 6, 8], 2: [7] });
+    const items = attention(st, threads);
+    // 6 answers Carol's request, so it is hers to be told about, not User's
+    expect(items).toEqual([
+      { seq: 3, kind: 'reply', host: 1 },
+      { seq: 5, kind: 'reply', host: 1 },
+      { seq: 8, kind: 'reply', host: 1 },
+    ]);
+    expect(threadUnread(unreadOf(items, { 3: true }))).toEqual({ 1: 2 });
+    expect(participants(st, threads.replies[1])).toEqual([
+      { name: 'Bob', isAgent: false },
+      { name: 'User', isAgent: false },
+      { name: 'Carol', isAgent: false },
+    ]);
+    expect(participants(st, [6, 6, 3])).toEqual([{ name: 'Chorus', isAgent: true }, { name: 'Bob', isAgent: false }]);
+    // a broadcast row never tucks under the row above, and nothing tucks under it
+    expect(groupRows(st, threads, (q) => q * 1000).map((r) => r.head)).toEqual([true, true, true]);
   });
 
   it('does not flag a cancel acknowledgement', () => {
@@ -247,7 +281,7 @@ describe('user view', () => {
     for (const id of ['system-column', 'timeline', 'drawer', 'transport', 'chat-panel']) expect(screen.queryByTestId(id)).toBeNull();
   });
 
-  it('threads the agent reply with an unread cue and highlights a co-worker mention of @User', async () => {
+  it("keeps Chorus's reply out of the channel, behind a reply bar with an unread cue, and highlights a mention of @User", async () => {
     await mount();
     act(() => useUser.getState().ingest(story()));
 
@@ -259,12 +293,15 @@ describe('user view', () => {
     expect(rows[3].getAttribute('data-head')).toBeNull();
     expect(within(rows[3]).queryByTestId('user-msg-time')).toBeNull();
 
-    // The agent's answer is in a collapsed thread, flagged as new.
-    const toggle = screen.getByTestId('user-thread-toggle');
-    expect(toggle.getAttribute('data-unread')).toBe('1');
-    expect(toggle.textContent).toContain('1 new reply');
-    expect(within(toggle).getByTestId('user-unread-dot')).toBeTruthy();
-    expect(screen.queryByTestId('user-thread')).toBeNull();
+    // The answer is in the thread only: the root shows Slack's reply bar, bold with a dot while unread.
+    const bar = screen.getByTestId('user-thread-toggle');
+    expect(bar.getAttribute('data-unread')).toBe('1');
+    expect(bar.textContent).toContain('1 reply');
+    expect(bar.textContent).toContain('Last reply 10:43 AM');
+    expect(bar.textContent).toContain('View thread');
+    expect([...within(bar).getByTestId('user-thread-avatars').children].map((c) => c.getAttribute('data-name'))).toEqual(['Chorus']);
+    expect(within(bar).getByTestId('user-unread-dot')).toBeTruthy();
+    expect(screen.queryByTestId('user-thread-pane')).toBeNull();
 
     // Bob's message mentions @User: yellow highlight, mention drawn as a chip.
     expect(rows[1].getAttribute('data-highlight')).toBe('true');
@@ -272,33 +309,55 @@ describe('user view', () => {
     expect(within(rows[1]).getByTestId('mention').textContent).toBe('@User');
     expect(rows[2].getAttribute('data-highlight')).toBeNull();
 
-    // Expanding shows the reply as "Chorus" with the APP badge, highlighted while unread.
-    fireEvent.click(toggle);
-    const reply = within(screen.getByTestId('user-thread')).getByTestId('user-msg');
+    // The bar opens the thread pane: header, the root, a divider, then the reply as "Chorus" with the APP badge.
+    fireEvent.click(bar);
+    const pane = screen.getByTestId('user-thread-pane');
+    expect(pane.textContent).toContain('Thread# trading-desk');
+    expect(within(pane).getByTestId('user-thread-count').textContent).toBe('1 reply');
+    const [root, reply] = within(pane).getAllByTestId('user-msg');
+    expect(root.getAttribute('data-seq')).toBe('1');
     expect(reply.getAttribute('data-sender')).toBe('Chorus');
     expect(reply.textContent).toContain('APP');
     expect(reply.textContent).toContain('BTC is at 97,120.');
     expect(reply.textContent).not.toContain('R1');
     expect(reply.getAttribute('data-highlight')).toBe('true');
+    expect(within(pane).getByPlaceholderText('Reply…')).toBeTruthy();
+    expect(screen.getByTestId('user-sidebar')).toBeTruthy();
 
     // Once read, the cues go.
     act(() => useUser.getState().markRead([2, 3]));
     expect(screen.getByTestId('user-thread-toggle').getAttribute('data-unread')).toBeNull();
-    expect(screen.getByTestId('user-thread-toggle').textContent).toContain('1 reply');
+    expect(screen.queryByTestId('user-unread-dot')).toBeNull();
     expect(screen.queryAllByTestId('user-msg').some((r) => r.getAttribute('data-highlight'))).toBe(false);
+
+    // Escape closes the pane; so does the X.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('user-thread-pane')).toBeNull();
+    fireEvent.click(screen.getByTestId('user-thread-toggle'));
+    fireEvent.click(screen.getByTestId('user-thread-close'));
+    expect(screen.queryByTestId('user-thread-pane')).toBeNull();
   });
 
-  it('replies in thread through the chip, and offers Chorus then co-workers (never User) to mention', async () => {
+  it('replies from the thread pane (optionally also to the channel); the channel box posts top-level', async () => {
     const { api } = await import('../api');
+    vi.mocked(api.postMessage).mockClear();
     await mount();
     act(() => useUser.getState().ingest(story()));
+    // "Reply in thread" on Bob's message opens a thread rooted at it.
     fireEvent.click(within(screen.getAllByTestId('user-msg')[1]).getByTestId('user-reply-action'));
-    expect(screen.getByTestId('user-reply-chip').textContent).toContain('Replying to');
-    expect(screen.getByTestId('user-reply-chip').textContent).toContain('Bob');
+    const pane = screen.getByTestId('user-thread-pane');
+    expect(pane.getAttribute('data-thread')).toBe('3');
+    expect(within(pane).queryByTestId('user-thread-count')).toBeNull();
+    expect(screen.queryByTestId('user-reply-chip')).toBeNull();
 
-    const input = screen.getByTestId('user-composer-input') as HTMLTextAreaElement;
+    const input = screen.getByTestId('user-thread-composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '@', selectionStart: 1 } });
     expect(screen.getAllByTestId('mention-option').map((o) => o.getAttribute('data-name'))).toEqual(['Chorus', 'Alice', 'Bob', 'Carol', 'Dave']);
+    // Escape closes the mention menu, not the pane.
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByTestId('mention-option')).toBeNull();
+    expect(screen.getByTestId('user-thread-pane')).toBeTruthy();
+    fireEvent.change(input, { target: { value: '@ch', selectionStart: 3 } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(input.value).toBe('@Chorus ');
 
@@ -306,9 +365,62 @@ describe('user view', () => {
     fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
     expect(api.postMessage).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(api.postMessage).toHaveBeenCalledWith('c1', 'User', '@Chorus on it', 3));
+    await waitFor(() => expect(api.postMessage).toHaveBeenLastCalledWith('c1', 'User', '@Chorus on it', 3, false));
     expect(input.value).toBe('');
-    expect(screen.queryByTestId('user-reply-chip')).toBeNull();
+
+    // "Also send to # trading-desk" is off by default and resets after each send.
+    const also = screen.getByTestId('user-thread-broadcast') as HTMLInputElement;
+    expect(also.checked).toBe(false);
+    expect(also.closest('label')!.textContent).toBe('Also send to # trading-desk');
+    fireEvent.click(also);
+    fireEvent.change(input, { target: { value: 'everyone should see this', selectionStart: 5 } });
+    fireEvent.click(screen.getByTestId('user-thread-composer-send'));
+    await waitFor(() => expect(api.postMessage).toHaveBeenLastCalledWith('c1', 'User', 'everyone should see this', 3, true));
+    expect(also.checked).toBe(false);
+
+    // The channel's own box always posts a top-level message, pane open or not.
+    const main = screen.getByTestId('user-composer-input') as HTMLTextAreaElement;
+    fireEvent.change(main, { target: { value: 'hello channel', selectionStart: 5 } });
+    fireEvent.keyDown(main, { key: 'Enter' });
+    await waitFor(() => expect(api.postMessage).toHaveBeenLastCalledWith('c1', 'User', 'hello channel', null, false));
+  });
+
+  it("shows people's thread replies only in the thread, and a broadcast reply in both with its line", async () => {
+    await mount();
+    act(() =>
+      useUser.getState().ingest([
+        ...story(),
+        logged(msg(7, 'Bob', 'higher than i thought', { reply_to: 2 }), 21),
+        logged(msg(8, 'Carol', 'desk-wide: BTC is through 97k', { reply_to: 1, broadcast: true }), 22),
+      ]),
+    );
+    const list = screen.getByTestId('user-messages');
+    expect(within(list).getAllByTestId('user-msg').map((r) => r.getAttribute('data-seq'))).toEqual(['1', '3', '4', '5', '6', '8']);
+    const bar = screen.getByTestId('user-thread-toggle');
+    expect(bar.textContent).toContain('3 replies');
+    expect(bar.getAttribute('data-unread')).toBe('3');
+    expect([...within(bar).getByTestId('user-thread-avatars').children].map((c) => c.getAttribute('data-name'))).toEqual(['Chorus', 'Bob', 'Carol']);
+
+    // The broadcast copy in the channel names its thread; clicking the line opens the pane.
+    const line = within(list).getByTestId('user-broadcast-line');
+    expect(line.closest('[data-seq]')!.getAttribute('data-seq')).toBe('8');
+    expect(line.textContent).toBe('replied to a thread:@agent what is the BTC price?');
+    fireEvent.click(line);
+    const pane = screen.getByTestId('user-thread-pane');
+    expect(within(pane).getAllByTestId('user-msg').map((r) => r.getAttribute('data-seq'))).toEqual(['1', '2', '7', '8']);
+    expect(within(pane).getByTestId('user-thread-count').textContent).toBe('3 replies');
+    expect(within(pane).queryByTestId('user-broadcast-line')).toBeNull();
+    expect(within(pane).queryByTestId('user-reply-action')).toBeNull();
+  });
+
+  it('a toast click opens the thread pane on the message', async () => {
+    await mount();
+    act(() => useUser.getState().ingest(story()));
+    act(() => useUser.getState().pushToast({ seq: 2, host: 1, sender: 'agent', isAgent: true, title: 'Chorus replied to you', body: 'BTC is at 97,120.' }));
+    fireEvent.click(screen.getByTestId('user-toast'));
+    expect(screen.getByTestId('user-thread-pane').getAttribute('data-thread')).toBe('1');
+    expect(useUser.getState().jump).toMatchObject({ seq: 2, host: 1 });
+    expect(screen.queryByTestId('user-toast')).toBeNull();
   });
 
   it('shows who is typing: Chorus from request_created until the request ends, co-workers by frame', async () => {

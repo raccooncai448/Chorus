@@ -654,6 +654,9 @@
       }
      ]
     },
+    "broadcast": {
+     "type": "boolean"
+    },
     "mentions_agent": {
      "type": "boolean"
     },

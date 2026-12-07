@@ -234,3 +234,19 @@ def test_fresh_database_by_default_and_recovery_on_request(tmp_path):
         assert r.status_code == 201 and r.json()["seq"] == 2 and r.json()["eid"] > before[-1]["eid"]
     with TestClient(create_app(sim_settings(), recover=False, **kwargs)) as c:
         assert c.get(f"/api/chats/{chat_id}/events").status_code == 404
+
+
+def test_a_thread_reply_can_be_broadcast_to_the_channel(client):
+    chat_id = new_chat(client)
+    post = lambda body: client.post(f"/api/chats/{chat_id}/messages", json=body)
+    assert post({"sender": "Alice", "text": "lunch?"}).status_code == 201
+    assert post({"sender": "Bob", "text": "yes", "reply_to": 1}).status_code == 201
+    assert post({"sender": "Carol", "text": "everyone: 12:30", "reply_to": 1, "broadcast": True}).status_code == 201
+    # without reply_to the flag means nothing and is dropped
+    assert post({"sender": "Dave", "text": "ok", "broadcast": True}).status_code == 201
+    assert post({"sender": "Dave", "text": "ok", "broadcast": "maybe"}).status_code == 400
+    events = client.get(f"/api/chats/{chat_id}/events").json()["events"]
+    logged = [e["payload"]["message"] for e in events if e["type"] == "message_logged"]
+    assert [(m["seq"], m["reply_to"], m["broadcast"]) for m in logged] == [
+        (1, None, False), (2, 1, False), (3, 1, True), (4, None, False),
+    ]

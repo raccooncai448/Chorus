@@ -136,8 +136,12 @@ working on it.
 pile on: if two co-workers have just reacted to something, a third stays out.
 - Set reply_to to the seq of the message being answered when the message is a direct reply to it \
 (an amendment to your own ask replies to that ask; a reaction to an answer from Chorus replies to the \
-answer); otherwise null.
-- When action is "pass", set sender to any allowed name, text to "" and reply_to to null."""
+answer); otherwise null. A message with reply_to is a thread reply: like in Slack it is shown only \
+inside that thread, not in the channel. In the transcript "(reply to N)" marks a thread reply.
+- Set broadcast to true to also show a thread reply in the channel. Use it rarely, only when the \
+reply matters to the whole channel; normally false, and always false when reply_to is null.
+- When action is "pass", set sender to any allowed name, text to "", reply_to to null and \
+broadcast to false."""
 )
 
 
@@ -164,6 +168,7 @@ class Line:
     sender: str
     text: str
     reply_to: int | None = None
+    broadcast: bool = False
 
 
 def _get(obj: Any, name: str, default: Any = None) -> Any:
@@ -247,8 +252,12 @@ def speak_tool(plan: Plan) -> dict[str, Any]:
                 "sender": {"type": "string", "enum": list(plan.speakers)},
                 "text": {"type": "string", "description": "The chat message; empty when action is pass"},
                 "reply_to": {"type": ["integer", "null"], "description": "seq of the message replied to, or null"},
+                "broadcast": {
+                    "type": "boolean",
+                    "description": "also show a thread reply in the channel; rarely true, false without reply_to",
+                },
             },
-            "required": ["action", "sender", "text", "reply_to"],
+            "required": ["action", "sender", "text", "reply_to", "broadcast"],
             "additionalProperties": False,
         },
     }
@@ -264,7 +273,9 @@ def render_transcript(state: ChatState, limit: int = TRANSCRIPT_LIMIT) -> str:
     for seq in sorted(state.messages)[-limit:]:
         m = state.messages[seq]
         who = ASSISTANT_NAME if m.is_agent else m.sender
-        reply = f" (reply to {m.reply_to})" if m.reply_to is not None else ""
+        reply = ""
+        if m.reply_to is not None:
+            reply = f" (reply to {m.reply_to}{', also sent to the channel' if m.broadcast else ''})"
         lines.append(f"[{m.seq}] {who}{reply}: {_clip(m.text, TEXT_CHARS)}")
     return "\n".join(lines) if lines else "(the chat is empty)"
 
@@ -316,7 +327,8 @@ def parse_line(response: Any, plan: Plan) -> Line | None:
         return None
     if isinstance(reply_to, bool) or not isinstance(reply_to, int):
         reply_to = None
-    return Line(sender, text.strip()[:MAX_TEXT], reply_to)
+    broadcast = data.get("broadcast") is True and reply_to is not None
+    return Line(sender, text.strip()[:MAX_TEXT], reply_to, broadcast)
 
 
 class CoworkerSim:
@@ -537,7 +549,9 @@ class CoworkerSim:
             return
         reply_to = line.reply_to if line.reply_to in self.rt.state.messages else None
         try:
-            self.rt.engine.post_message(self.rt.chat_id, line.sender, line.text, reply_to)
+            self.rt.engine.post_message(
+                self.rt.chat_id, line.sender, line.text, reply_to, line.broadcast and reply_to is not None
+            )
         except (BadMessage, KeyError):  # the chat was closed under us, or the message is unusable
             log.warning("a co-worker message for %s was not accepted", self.rt.chat_id)
             return

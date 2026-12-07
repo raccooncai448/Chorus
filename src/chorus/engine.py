@@ -95,9 +95,9 @@ class ChatRuntime:
 
     # ---- the public surface ----
 
-    def post_message(self, sender: str, text: str, reply_to: int | None = None) -> Message:
+    def post_message(self, sender: str, text: str, reply_to: int | None = None, broadcast: bool = False) -> Message:
         """Log a person's message and queue it for the router. Raises ingest.BadMessage."""
-        return ingest.post_message(self, sender, text, reply_to)
+        return ingest.post_message(self, sender, text, reply_to, broadcast)
 
     def kill_agent(self, agent_id: str) -> bool:
         """Cancel an agent's task. False if there is no such running agent."""
@@ -258,8 +258,10 @@ class Engine:
 
     # ---- conveniences over a chat ----
 
-    def post_message(self, chat_id: str, sender: str, text: str, reply_to: int | None = None) -> Message:
-        return self.chats[chat_id].post_message(sender, text, reply_to)
+    def post_message(
+        self, chat_id: str, sender: str, text: str, reply_to: int | None = None, broadcast: bool = False
+    ) -> Message:
+        return self.chats[chat_id].post_message(sender, text, reply_to, broadcast)
 
     def kill_agent(self, chat_id: str, agent_id: str) -> bool:
         return self.chats[chat_id].kill_agent(agent_id)

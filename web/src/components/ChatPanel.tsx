@@ -4,7 +4,7 @@ import { badgeOf, isReplay, threadOpen, useStore, viewState } from '../state/sto
 import type { Message } from '../state/types.gen';
 import Composer from './Composer';
 import { ASSISTANT_NAME, MentionText } from './Mentions';
-import { personaColour, rel } from './ui';
+import { clip, personaColour, rel } from './ui';
 
 function ModeBadge() {
   const kind = useStore((s) => badgeOf(s).kind);
@@ -35,6 +35,24 @@ function ConnPill() {
   );
 }
 
+/** Slack's line above a thread reply that was also sent to the channel. */
+function BroadcastLine({ root, onOpen }: { root: Message; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      data-testid="broadcast-line"
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen();
+      }}
+      className="mb-0.5 flex max-w-full items-baseline gap-1 text-left text-[0.78rem] leading-5 text-ink-500 hover:text-ink-800"
+    >
+      <span className="shrink-0">replied to a thread:</span>
+      <span className="truncate font-medium text-accent-700 hover:underline">{clip(root.text.split('\n')[0], 60)}</span>
+    </button>
+  );
+}
+
 function Avatar({ m, small }: { m: Message; small?: boolean }) {
   if (m.is_agent) {
     return (
@@ -49,7 +67,7 @@ function Avatar({ m, small }: { m: Message; small?: boolean }) {
   }
   return (
     <div
-      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[0.78rem] font-semibold text-white"
+      className={`flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${small ? 'h-6 w-6 text-[0.7rem]' : 'h-7 w-7 text-[0.78rem]'}`}
       style={{ background: personaColour(m.sender) }}
     >
       {m.sender.slice(0, 1).toUpperCase()}
@@ -70,8 +88,8 @@ function Quote({ parent }: { parent: Message | undefined }) {
   );
 }
 
-/** The Slack-style line under a host message: agent avatar, reply count, time of the last reply. */
-function ThreadToggle({ count, lastT, t0, open, onToggle }: { count: number; lastT: number; t0: number | null; open: boolean; onToggle: () => void }) {
+/** The Slack-style line under a thread's root message: who replied, reply count, time of the last reply. */
+function ThreadToggle({ count, who, lastT, t0, open, onToggle }: { count: number; who: Message[]; lastT: number; t0: number | null; open: boolean; onToggle: () => void }) {
   // Flash the counter when a reply lands after the toggle was first shown.
   const seen = useRef(count);
   const [bump, setBump] = useState(0);
@@ -92,7 +110,17 @@ function ThreadToggle({ count, lastT, t0, open, onToggle }: { count: number; las
       }}
       className="group/thread -ml-1 mt-1 flex h-7 max-w-full items-center gap-2 rounded-md border border-transparent pl-1 pr-2 text-left hover:border-ink-200 hover:bg-white"
     >
-      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-accent-600 text-[0.6rem] font-semibold text-white" title={`${ASSISTANT_NAME} replied`}>Ch</span>
+      <span className="flex shrink-0 -space-x-1">
+        {who.map((m) =>
+          m.is_agent ? (
+            <span key="chorus" className="flex h-5 w-5 items-center justify-center rounded bg-accent-600 text-[0.6rem] font-semibold text-white ring-1 ring-white" title={`${ASSISTANT_NAME} replied`}>Ch</span>
+          ) : (
+            <span key={m.sender} className="flex h-5 w-5 items-center justify-center rounded-full text-[0.62rem] font-semibold text-white ring-1 ring-white" style={{ background: personaColour(m.sender) }} title={`${m.sender} replied`}>
+              {m.sender.slice(0, 1).toUpperCase()}
+            </span>
+          ),
+        )}
+      </span>
       <span key={bump} className={`rounded px-0.5 text-[0.82rem] font-semibold text-accent-700 group-hover/thread:underline ${bump ? 'thread-bump' : ''}`}>
         {count === 1 ? '1 reply' : `${count} replies`}
       </span>
@@ -115,6 +143,7 @@ function Row({
   selectable,
   replay,
   inThread,
+  above,
   onSelect,
   onReply,
   children,
@@ -127,6 +156,7 @@ function Row({
   selectable: boolean;
   replay: boolean;
   inThread?: boolean;
+  above?: React.ReactNode;
   onSelect: () => void;
   onReply: () => void;
   children?: React.ReactNode;
@@ -150,6 +180,7 @@ function Row({
       </div>
       <div className="min-w-0 flex-1">
         <div className={muted ? 'opacity-60' : ''}>
+          {above}
           <div className="flex h-5 items-center gap-2">
             <span
               className={`text-[0.87rem] font-semibold ${m.is_agent ? 'text-accent-700' : ''}`}
@@ -204,6 +235,9 @@ export default function ChatPanel() {
   const setReplyTo = useStore((s) => s.setReplyTo);
   const threadsOpen = useStore((s) => s.threads);
   const toggleThread = useStore((s) => s.toggleThread);
+  const openThread = (root: number) => {
+    if (!threadOpen(useStore.getState().threads, root)) toggleThread(root);
+  };
   const setAllThreads = useStore((s) => s.setAllThreads);
   const scenario = useStore((s) => (s.tab === 'replay' ? s.replay.trace?.scenario : s.live.scenario) ?? null);
   const byMsg = useMemo(() => messageRequests(st), [st.requests, st.messages]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -219,11 +253,24 @@ export default function ChatPanel() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [last]);
 
+  /** Up to three distinct people (Chorus counts as one) who replied in a thread, in order. */
+  const participants = (replies: number[]) => {
+    const seen = new Map<string, Message>();
+    for (const r of replies) {
+      const m = st.messages[r];
+      const key = m.is_agent ? ' chorus' : m.sender;
+      if (!seen.has(key)) seen.set(key, m);
+    }
+    return [...seen.values()].slice(0, 3);
+  };
+
   const row = (seq: number, hostSeq: number | null, extra?: React.ReactNode) => {
     const m = st.messages[seq];
     const rid = byMsg[seq] ?? null;
-    // Inside a thread the host message is right above: no need to quote it again.
-    const parent = m.reply_to !== null && m.reply_to !== hostSeq ? st.messages[m.reply_to] : undefined;
+    // A thread reply that was also sent to the channel: its channel copy names the thread instead of quoting.
+    const root = hostSeq === null ? threads.rootOf[seq] : undefined;
+    // Inside a thread the root message is right above: no need to quote it again.
+    const parent = root === undefined && m.reply_to !== null && m.reply_to !== hostSeq ? st.messages[m.reply_to] : undefined;
     return (
       <Row
         key={seq}
@@ -235,6 +282,7 @@ export default function ChatPanel() {
         selectable={rid !== null}
         replay={replay}
         inThread={hostSeq !== null}
+        above={root !== undefined && st.messages[root] ? <BroadcastLine root={st.messages[root]} onOpen={() => openThread(root)} /> : undefined}
         onSelect={() => select(rid === selected ? null : rid)}
         onReply={() => setReplyTo(seq)}
       >
@@ -298,6 +346,7 @@ export default function ChatPanel() {
                   null,
                   <ThreadToggle
                     count={replies.length}
+                    who={participants(replies)}
                     lastT={st.messages[replies[replies.length - 1]].t}
                     t0={st.t0}
                     open={open}

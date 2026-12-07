@@ -4,7 +4,7 @@ import { useEffect, useReducer } from 'react';
 import { create } from 'zustand';
 import { api, ChatSocket, type ChatMode, type Config, type ScenarioInfo, type TraceFile, type TraceInfo } from '../api';
 import { describe, type Described } from './describe';
-import { inFlight, initialState, reduce, type UIState } from './reducer';
+import { chatThreads, inFlight, initialState, reduce, type UIState } from './reducer';
 import { advance, duration, fold, indexAtTime, labelsOf, origin, timeAtIndex } from './replay';
 import type { ChorusEvent } from './types.gen';
 
@@ -313,6 +313,12 @@ export const useStore = create<Store>((set, get) => {
         }
         const replyTo = get().replyTo;
         set({ replyTo: null });
+        if (replyTo !== null) {
+          // The reply lands in a thread: open it so the sender sees their message.
+          const root = chatThreads(get().live.state).rootOf[replyTo] ?? replyTo;
+          const th = get().threads;
+          set({ threads: { ...th, over: { ...th.over, [root]: true } } });
+        }
         await api.postMessage(chatId, get().persona, body, replyTo);
       } catch (e) {
         fail(e);

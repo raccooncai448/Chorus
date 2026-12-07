@@ -61,20 +61,21 @@ describe('stage strip', () => {
 });
 
 describe('chat panel', () => {
-  it('keeps agent replies out of the main chat, in collapsed threads under the asking message', () => {
+  it('keeps every reply out of the main chat, in collapsed threads under the root message', () => {
     render(<ChatPanel />);
     seek(events.length);
-    expect(screen.getAllByTestId('msg-human')).toHaveLength(7);
+    // six top-level messages; Carol's reply (8) is inside message 1's thread
+    expect(screen.getAllByTestId('msg-human').map((el) => el.getAttribute('data-seq'))).toEqual(['1', '2', '3', '5', '6', '10']);
     expect(screen.queryAllByTestId('msg-agent')).toHaveLength(0);
     expect(screen.queryAllByTestId('thread')).toHaveLength(0);
 
     const toggles = screen.getAllByTestId('thread-toggle');
     expect(toggles.map((el) => [Number(el.closest('[data-testid="msg-human"]')!.getAttribute('data-seq')), el.getAttribute('data-count')])).toEqual([
-      [1, '2'],
+      [1, '3'],
       [2, '1'],
       [6, '1'],
     ]);
-    expect(toggles[0].textContent).toContain('2 replies');
+    expect(toggles[0].textContent).toContain('3 replies');
     expect(toggles[0].textContent).toContain('29.9 s');
     expect(toggles[1].textContent).toContain('1 reply');
     expect(toggles[1].getAttribute('aria-expanded')).toBe('false');
@@ -82,8 +83,13 @@ describe('chat panel', () => {
     // one thread opens and closes on its own
     fireEvent.click(toggles[0]);
     const thread = screen.getByTestId('thread');
-    expect(within(thread).getAllByTestId('msg-agent').map((el) => el.getAttribute('data-seq'))).toEqual(['9', '11']);
+    expect([...thread.children].map((el) => [el.getAttribute('data-testid'), el.getAttribute('data-seq')])).toEqual([
+      ['msg-human', '8'],
+      ['msg-agent', '9'],
+      ['msg-agent', '11'],
+    ]);
     expect(screen.getAllByTestId('msg-agent')).toHaveLength(2);
+    expect(screen.getAllByTestId('msg-human')).toHaveLength(7);
     expect(useStore.getState().selected).toBeNull(); // the toggle does not select the request
     fireEvent.click(screen.getAllByTestId('thread-toggle')[0]);
     expect(screen.queryAllByTestId('msg-agent')).toHaveLength(0);
@@ -93,10 +99,10 @@ describe('chat panel', () => {
     render(<ChatPanel />);
     seekPos(19.1);
     const r1 = () => screen.getAllByTestId('thread-toggle').find((el) => el.closest('[data-seq="1"]'))!;
-    expect(r1().getAttribute('data-count')).toBe('1');
+    expect(r1().getAttribute('data-count')).toBe('2');
     expect(r1().querySelector('.thread-bump')).toBeNull();
     seek(events.length);
-    expect(r1().getAttribute('data-count')).toBe('2');
+    expect(r1().getAttribute('data-count')).toBe('3');
     expect(r1().querySelector('.thread-bump')).not.toBeNull();
     expect(screen.queryAllByTestId('msg-agent')).toHaveLength(0);
   });
@@ -120,9 +126,11 @@ describe('chat panel', () => {
     // a correction quotes the answer it replaces
     expect(correction.textContent).toContain('R1@8:');
 
-    // Carol's reply-to amendment quotes Alice's original message
+    // Carol's reply-to amendment sits in the thread of Alice's message, which is right above: no quote
     const carol = screen.getAllByTestId('msg-human').find((el) => el.getAttribute('data-seq') === '8')!;
-    expect(carol.textContent).toContain("@agent summarize this week's BTC funding rates");
+    expect(carol.closest('[data-testid="thread"]')!.getAttribute('data-host')).toBe('1');
+    expect(carol.textContent).not.toContain('summarize');
+    expect(screen.queryByTestId('broadcast-line')).toBeNull();
 
     fireEvent.click(screen.getByTestId('threads-toggle-all'));
     expect(screen.queryAllByTestId('msg-agent')).toHaveLength(0);

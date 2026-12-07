@@ -1,21 +1,23 @@
 // The Slack-style message box of the user view: a bordered, rounded box with a
-// growing textarea, the shared @-mention autocomplete, and a send button.
+// growing textarea, the shared @-mention autocomplete, and a send button. The
+// channel has one (top-level messages) and the thread pane has one (replies,
+// with "Also send to # channel").
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ASSISTANT_NAME, matchMentions, MentionMenu, mentionTokenAt, MentionText } from '../components/Mentions';
-import { clip } from '../components/ui';
-import { displayName } from './bits';
+import { ASSISTANT_NAME, matchMentions, MentionMenu, mentionTokenAt } from '../components/Mentions';
 import { useUser } from './store';
 
 export const CHANNEL = 'trading-desk';
 const MAX_HEIGHT = 200;
 
-export default function UserComposer() {
+/** `thread`: the root seq this box replies to (the thread pane's box); without it, the channel's box. */
+export default function UserComposer({ thread }: { thread?: number }) {
+  const inThread = thread !== undefined;
+  const id = inThread ? 'user-thread' : 'user';
   const send = useUser((s) => s.send);
-  const setReplyTo = useUser((s) => s.setReplyTo);
-  const parent = useUser((s) => (s.replyTo !== null ? s.state.messages[s.replyTo] : undefined));
+  const [broadcast, setBroadcast] = useState(false);
   const coworkersOn = useUser((s) => s.coworkersAvailable && s.level !== 'off');
   const coworkers = useUser((s) => s.names);
-  const prefill = useUser((s) => s.prefill);
+  const prefill = useUser((s) => (inThread ? null : s.prefill));
   // Chorus first, then the co-workers that are around. Never User themself.
   const names = coworkersOn ? [ASSISTANT_NAME, ...coworkers] : [ASSISTANT_NAME];
 
@@ -50,10 +52,14 @@ export default function UserComposer() {
     input.current?.focus();
   }, [prefill]);
 
-  // Picking "Reply in thread" puts the cursor in the box.
+  // Opening a thread (or switching to another) puts the cursor in its box, with a clean slate.
   useEffect(() => {
-    if (parent) input.current?.focus();
-  }, [parent?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!inThread) return;
+    setText('');
+    setCaret(0);
+    setBroadcast(false);
+    input.current?.focus();
+  }, [thread]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const syncCaret = () => {
     const el = input.current;
@@ -74,7 +80,8 @@ export default function UserComposer() {
 
   const submit = () => {
     if (!text.trim()) return;
-    void send(text);
+    void send(text, inThread ? { replyTo: thread, broadcast } : undefined);
+    setBroadcast(false);
     setText('');
     setCaret(0);
     input.current?.focus();
@@ -115,49 +122,27 @@ export default function UserComposer() {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       submit();
-    } else if (e.key === 'Escape' && parent) {
-      setReplyTo(null);
     }
   };
 
   const canSend = text.trim().length > 0;
   return (
-    <div className="shrink-0 px-5 pb-5">
+    <div className={`shrink-0 ${inThread ? 'px-4 pb-4 pt-1' : 'px-5 pb-5'}`}>
       <div
         className="relative rounded-xl border border-ink-300 bg-white shadow-[0_1px_2px_rgba(23,23,28,0.04)] transition-colors focus-within:border-ink-500"
-        data-testid="user-composer"
+        data-testid={`${id}-composer`}
       >
         {menuOpen && (
           <div className="absolute bottom-full left-2 z-30">
             <MentionMenu options={options} active={activeIdx} onHover={setActive} onPick={accept} />
           </div>
         )}
-        {parent && (
-          <div className="flex h-9 items-center gap-1.5 rounded-t-xl border-b border-ink-200 bg-ink-50 pl-3.5 pr-1.5 text-[13px] text-ink-600" data-testid="user-reply-chip">
-            <span className="shrink-0 text-ink-500">Replying to</span>
-            <span className="shrink-0 font-semibold text-ink-800">{displayName(parent.sender, parent.is_agent)}</span>
-            <span className="min-w-0 flex-1 truncate text-ink-500">
-              <MentionText text={clip(parent.text.split('\n')[0], 110)} />
-            </span>
-            <button
-              type="button"
-              data-testid="user-reply-cancel"
-              aria-label="Cancel reply"
-              onClick={() => setReplyTo(null)}
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-500 hover:bg-ink-200 hover:text-ink-800"
-            >
-              <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
-                <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" />
-              </svg>
-            </button>
-          </div>
-        )}
         <textarea
           ref={input}
           rows={1}
-          data-testid="user-composer-input"
-          aria-label={`Message #${CHANNEL}`}
-          placeholder={`Message #${CHANNEL}`}
+          data-testid={`${id}-composer-input`}
+          aria-label={inThread ? 'Reply in thread' : `Message #${CHANNEL}`}
+          placeholder={inThread ? 'Reply…' : `Message #${CHANNEL}`}
           className="block w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-[15px] leading-[22px] text-ink-900 outline-none placeholder:text-ink-400"
           autoComplete="off"
           role="combobox"
@@ -176,10 +161,24 @@ export default function UserComposer() {
           onSelect={syncCaret}
           onBlur={() => setDismissed(true)}
         />
+        {inThread && (
+          <label className="flex h-7 cursor-pointer select-none items-center gap-2 px-3.5 text-[13px] text-ink-600">
+            <input
+              type="checkbox"
+              data-testid="user-thread-broadcast"
+              checked={broadcast}
+              onChange={(e) => setBroadcast(e.target.checked)}
+              className="h-[14px] w-[14px] cursor-pointer rounded border-ink-300 accent-accent-600"
+            />
+            <span>
+              Also send to <span className="font-medium text-ink-700"># {CHANNEL}</span>
+            </span>
+          </label>
+        )}
         <div className="flex h-10 items-center gap-1 pl-2 pr-2">
           <button
             type="button"
-            data-testid="user-mention-button"
+            data-testid={`${id}-mention-button`}
             title="Mention someone"
             aria-label="Mention someone"
             onMouseDown={(e) => e.preventDefault()}
@@ -188,13 +187,13 @@ export default function UserComposer() {
           >
             @
           </button>
-          <span className={`ml-auto mr-2 text-[12px] text-ink-400 transition-opacity ${canSend ? 'opacity-100' : 'opacity-0'}`}>
+          <span className={`ml-auto mr-2 truncate text-[12px] text-ink-400 transition-opacity ${canSend ? 'opacity-100' : 'opacity-0'}`}>
             <b className="font-semibold">Shift + Enter</b> for a new line
           </span>
           <button
             type="button"
-            data-testid="user-composer-send"
-            aria-label="Send message"
+            data-testid={`${id}-composer-send`}
+            aria-label={inThread ? 'Send reply' : 'Send message'}
             title="Send"
             disabled={!canSend}
             onClick={submit}

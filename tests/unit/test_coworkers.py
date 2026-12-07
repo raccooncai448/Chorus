@@ -580,3 +580,33 @@ def test_typing_frame_precedes_the_message(tmp_path, monkeypatch):
         assert logged[0] < typing[0] < logged[-1] < typing[1]  # User's message, on, Carol's message, off
     finally:
         c.__exit__(None, None, None)
+
+
+def test_a_thread_reply_is_broadcast_only_when_the_model_says_so_and_there_is_a_reply_to():
+    plan = cw.Plan("open", cw.NAMES)
+    tool = cw.speak_tool(plan)["input_schema"]
+    assert tool["properties"]["broadcast"]["type"] == "boolean" and "broadcast" in tool["required"]
+
+    def line(**extra: Any) -> Any:
+        data = {"action": "speak", "sender": "Alice", "text": "hi", "reply_to": None, **extra}
+        return cw.parse_line({"content": [{"type": "tool_use", "name": "speak", "input": data}]}, plan)
+
+    assert line().broadcast is False  # an older or sloppy answer: the default
+    assert line(reply_to=3).broadcast is False
+    assert line(reply_to=3, broadcast=True) == cw.Line("Alice", "hi", 3, True)
+    assert line(broadcast=True).broadcast is False  # not a thread reply: nothing to broadcast
+    assert line(reply_to=3, broadcast="yes").broadcast is False
+
+
+def test_the_transcript_marks_thread_replies_and_broadcasts():
+    from chorus.state import ChatState, Message
+
+    st = ChatState(chat_id="c")
+    st.messages[1] = Message(chat_id="c", seq=1, sender="User", text="lunch?")
+    st.messages[2] = Message(chat_id="c", seq=2, sender="Bob", text="yes", reply_to=1)
+    st.messages[3] = Message(chat_id="c", seq=3, sender="Carol", text="12:30 all", reply_to=1, broadcast=True)
+    assert cw.render_transcript(st).splitlines() == [
+        "[1] User: lunch?",
+        "[2] Bob (reply to 1): yes",
+        "[3] Carol (reply to 1, also sent to the channel): 12:30 all",
+    ]

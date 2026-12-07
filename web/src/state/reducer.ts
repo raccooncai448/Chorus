@@ -337,44 +337,45 @@ export function messageRequests(s: UIState): Record<number, string> {
 }
 
 export interface ChatThreads {
-  /** Main-chat rows in seq order: every human message, plus any agent message with no host to sit under. */
+  /** Channel rows in seq order: every top-level message, plus thread replies that were also sent to the channel. */
   main: number[];
-  /** Host (human) message seq -> the agent replies shown in its thread, in seq order. */
+  /** Root message seq -> every reply in its thread (people and Chorus alike), in seq order. */
   replies: Record<number, number[]>;
+  /** Thread reply seq -> the root of its thread. Top-level messages are not in here. */
+  rootOf: Record<number, number>;
 }
 
 /**
- * Split the chat into main rows and threads. An agent reply sits under the
- * message that created its request (`origin_seq`), so an answer, its
- * corrections, a cancel acknowledgement and a failure all share one thread.
+ * Split the chat into channel rows and threads, the way Slack does. This is the
+ * one grouping both views use.
+ *
+ * Threads are one level deep and rooted at a top-level message. A message with
+ * `reply_to` belongs to the thread of the root reached by walking `reply_to` up
+ * to a message that has none. A reply from Chorus (answer, correction, cancel
+ * acknowledgement, failure) belongs to the thread of its request's origin
+ * message, so a follow-up asked inside a thread is answered in that thread.
+ * A thread reply shows only in its thread unless it is a `broadcast`
+ * ("also send to the channel"), which is listed in `main` as well.
  */
-export function chatThreads(s: UIState): ChatThreads {
+export function chatThreads(s: Pick<UIState, 'seqs' | 'messages' | 'requests'>): ChatThreads {
   const main: number[] = [];
   const replies: Record<number, number[]> = {};
-  const isHost = (seq: number | null | undefined): seq is number =>
-    seq !== null && seq !== undefined && !!s.messages[seq] && !s.messages[seq].is_agent;
+  const rootOf: Record<number, number> = {};
+  // Parents come before their replies, so each parent's root is known by the time it is needed.
+  const rootFor = (seq: number | null | undefined, self: number): number | null =>
+    seq === null || seq === undefined || seq === self || !s.messages[seq] ? null : (rootOf[seq] ?? seq);
   for (const seq of s.seqs) {
     const m = s.messages[seq];
-    if (!m.is_agent) {
+    let root: number | null = null;
+    if (m.is_agent && m.request_id) root = rootFor(s.requests[m.request_id]?.origin_seq, seq);
+    if (root === null) root = rootFor(m.reply_to, seq);
+    if (root === null) {
       main.push(seq);
       continue;
     }
-    let host: number | null = null;
-    const origin = m.request_id ? s.requests[m.request_id]?.origin_seq : null;
-    if (isHost(origin)) host = origin;
-    else {
-      // No request row to go by: follow the reply chain up to a human message.
-      let up = m.reply_to;
-      for (let hops = 0; up !== null && s.messages[up] && hops < 50; hops++) {
-        if (!s.messages[up].is_agent) {
-          host = up;
-          break;
-        }
-        up = s.messages[up].reply_to;
-      }
-    }
-    if (host === null) main.push(seq);
-    else (replies[host] ??= []).push(seq);
+    rootOf[seq] = root;
+    (replies[root] ??= []).push(seq);
+    if (m.broadcast) main.push(seq);
   }
-  return { main, replies };
+  return { main, replies, rootOf };
 }

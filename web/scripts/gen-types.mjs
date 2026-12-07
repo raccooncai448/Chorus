@@ -8,7 +8,8 @@
 //
 // Normalisation: pydantic marks fields with defaults as optional, but the server
 // always serialises every field, so every property is made required and objects
-// are closed. Property-level titles are dropped so the generator does not invent
+// are closed. The exception is OPTIONAL: fields added after traces were recorded,
+// which older committed traces do not carry. Property-level titles are dropped so the generator does not invent
 // an alias per field.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -20,6 +21,7 @@ const arg = process.argv[2];
 const raw = arg && arg !== '-' ? readFileSync(arg, 'utf8') : readFileSync(0, 'utf8');
 const schema = JSON.parse(raw);
 
+const OPTIONAL = { Message: ['broadcast'] }; // model title -> fields that may be absent on the wire
 const OPEN = new Set(['config', 'args', 'applied']); // free-form dicts keep their own additionalProperties
 
 function tidy(node, isProperty, key) {
@@ -30,7 +32,8 @@ function tidy(node, isProperty, key) {
     delete node.default;
   }
   if (node.properties) {
-    node.required = Object.keys(node.properties);
+    const optional = OPTIONAL[node.title] ?? [];
+    node.required = Object.keys(node.properties).filter((k) => !optional.includes(k));
     node.additionalProperties = false;
     for (const [k, v] of Object.entries(node.properties)) tidy(v, true, k);
   } else if (node.type === 'object' && !OPEN.has(key) && node.additionalProperties === undefined) {

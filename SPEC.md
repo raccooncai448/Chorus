@@ -570,7 +570,7 @@ def on_agent_exit(agent):                    # from agent_loop's finally
     if agent.info.live:                      # not retired: an exception, or cancelled by the kill endpoint
         emit(agent_crashed(agent.info, error))
         for r in board.unsettled(agent.thread_id):
-            if r.restarts >= AGENT_RESTARTS: fail(r.id, 'the agent crashed repeatedly')
+            if r.restarts >= AGENT_RESTARTS: fail(r.id, 'the worker crashed repeatedly')
             else: emit(request_restarted(r, agent.id))          # reducer: restarts += 1
     if board.unsettled(agent.thread_id): spawn(agent.thread_id, seeded=True)   # also the safety net after a retire
 

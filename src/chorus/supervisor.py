@@ -78,7 +78,7 @@ class Supervisor:
         rt = self.rt
         for r in rt.board.unsettled(thread_id):
             if r.restarts >= rt.settings.AGENT_RESTARTS:
-                self.fail(r.id, "the agent crashed repeatedly")
+                self.fail(r.id, "the worker crashed repeatedly")
             else:
                 row = r.model_copy(deep=True, update={"restarts": r.restarts + 1})
                 self.store.emit(ev.make("request_restarted", ACTOR, rt.chat_id, request=row, agent_id=agent_id))

@@ -233,7 +233,7 @@ def test_three_crashes_fail_the_request():
     result = run_clean(scenario)
     assert [e.payload.request.restarts for e in of(result, "request_restarted")] == [1, 2]
     failed = of(result, "request_failed")
-    assert len(failed) == 1 and failed[0].payload.reason == "the agent crashed repeatedly"
+    assert len(failed) == 1 and failed[0].payload.reason == "the worker crashed repeatedly"
     assert [e.payload.kind for e in of(result, "reply_posted")] == ["failure"]
     assert len(of(result, "agent_spawned")) == 3  # no fourth agent for a failed request
 

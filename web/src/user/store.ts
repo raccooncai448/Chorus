@@ -43,6 +43,7 @@ const session = {
 export interface Toast {
   id: number;
   seq: number;
+  /** The root of the thread the message is in, or null for a top-level message. */
   host: number | null;
   sender: string;
   isAgent: boolean;
@@ -61,8 +62,8 @@ export interface UserStore {
   /** Message seq -> wall-clock ms, from the `ts` of the event that carried it. */
   ts: Record<number, number>;
   read: Record<number, true>;
-  open: Record<number, boolean>; // host seq -> thread expanded
-  replyTo: number | null;
+  /** The root message of the thread shown in the thread pane, or null when the pane is closed. */
+  thread: number | null;
   coworkersAvailable: boolean;
   level: CoworkerLevel;
   names: string[];
@@ -70,7 +71,7 @@ export interface UserStore {
   typing: Record<string, number>;
   toasts: Toast[];
   /** A request to scroll to a message (toast click); `n` makes repeats distinct. */
-  jump: { seq: number; n: number } | null;
+  jump: { seq: number; host: number | null; n: number } | null;
   /** Text an empty-state suggestion wants in the composer; `n` makes repeats distinct. */
   prefill: { text: string; n: number } | null;
   resetting: boolean;
@@ -80,12 +81,13 @@ export interface UserStore {
   ingest: (events: ChorusEvent[]) => void;
   /** A transient socket frame: {"type":"typing","sender":"Alice","on":true|false} (no `on` means true). */
   frame: (frame: Record<string, unknown>) => void;
-  send: (text: string) => Promise<void>;
+  /** Post to the channel, or with `replyTo` into a thread (`broadcast`: also show it in the channel). */
+  send: (text: string, opts?: { replyTo?: number | null; broadcast?: boolean }) => Promise<void>;
   setLevel: (level: CoworkerLevel) => Promise<void>;
   reset: () => Promise<void>;
-  toggleThread: (seq: number) => void;
+  openThread: (root: number) => void;
+  closeThread: () => void;
   markRead: (seqs: number[]) => void;
-  setReplyTo: (seq: number | null) => void;
   pushToast: (t: Omit<Toast, 'id'>) => void;
   dismissToast: (id: number) => void;
   jumpTo: (seq: number, host: number | null) => void;
@@ -107,8 +109,7 @@ const emptyChat = () => ({
   state: initialState(),
   ts: {} as Record<number, number>,
   read: {} as Record<number, true>,
-  open: {} as Record<number, boolean>,
-  replyTo: null as number | null,
+  thread: null as number | null,
   typing: {} as Record<string, number>,
   toasts: [] as Toast[],
   jump: null as UserStore['jump'],
@@ -300,16 +301,15 @@ export const useUser = create<UserStore>((set, get) => {
       typingTimer ??= setTimeout(pruneTyping, TYPING_MS);
     },
 
-    async send(text) {
+    async send(text, opts) {
       const body = text.trim();
       if (!body) return;
-      const replyTo = get().replyTo;
-      set({ replyTo: null });
+      const replyTo = opts?.replyTo ?? null;
       try {
         let chatId = get().chatId ?? (await fresh());
         if (!chatId) return;
         try {
-          await api.postMessage(chatId, ME, body, replyTo);
+          await api.postMessage(chatId, ME, body, replyTo, replyTo !== null && opts?.broadcast === true);
         } catch (e) {
           if (!(e instanceof ApiError) || e.status !== 404) throw e;
           chatId = await fresh(); // the chat vanished under us: say it in a new one
@@ -356,8 +356,11 @@ export const useUser = create<UserStore>((set, get) => {
       set({ resetting: false });
     },
 
-    toggleThread(seq) {
-      set({ open: { ...get().open, [seq]: !get().open[seq] } });
+    openThread(root) {
+      set({ thread: root });
+    },
+    closeThread() {
+      set({ thread: null });
     },
 
     markRead(seqs) {
@@ -370,10 +373,6 @@ export const useUser = create<UserStore>((set, get) => {
       if (chatId) session.set(readKey(chatId), JSON.stringify(Object.keys(read).map(Number)));
     },
 
-    setReplyTo(seq) {
-      set({ replyTo: seq });
-    },
-
     pushToast(t) {
       set({ toasts: [...get().toasts, { ...t, id: ++toastId }].slice(-3) });
     },
@@ -382,8 +381,8 @@ export const useUser = create<UserStore>((set, get) => {
     },
 
     jumpTo(seq, host) {
-      const open = host !== null ? { ...get().open, [host]: true } : get().open;
-      set({ open, jump: { seq, n: (get().jump?.n ?? 0) + 1 }, toasts: get().toasts.filter((t) => t.seq !== seq) });
+      // A thread reply is shown in the thread pane; a top-level message in the channel.
+      set({ thread: host ?? get().thread, jump: { seq, host, n: (get().jump?.n ?? 0) + 1 }, toasts: get().toasts.filter((t) => t.seq !== seq) });
     },
 
     suggest(text) {

@@ -28,10 +28,12 @@ class BadMessage(ValueError):
 
 
 @atomic
-def post_message(rt: ChatRuntime, sender: str, text: str, reply_to: int | None = None) -> Message:
+def post_message(
+    rt: ChatRuntime, sender: str, text: str, reply_to: int | None = None, broadcast: bool = False
+) -> Message:
     state = rt.state
     if sender == AGENT_SENDER:
-        raise BadMessage("the agent's replies are posted by the sequencer")  # rule R0
+        raise BadMessage("Chorus's replies are posted by the sequencer")  # rule R0
     if reply_to is not None and reply_to not in state.messages:
         raise BadMessage(f"reply_to {reply_to} is not a message in this chat")
     msg = Message(
@@ -40,6 +42,7 @@ def post_message(rt: ChatRuntime, sender: str, text: str, reply_to: int | None =
         sender=sender,
         text=text,
         reply_to=reply_to,
+        broadcast=broadcast and reply_to is not None,
         mentions_agent=mentions_assistant(text),
     )
     rt.store.emit(ev.make("message_logged", "ingest", rt.chat_id, message=msg))

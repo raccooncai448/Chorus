@@ -7,15 +7,21 @@ const SCENARIO = 'worked_example';
 const TRACE = 'worked_example.mock';
 
 async function expectFinishedRun(page: Page) {
-  await expect(page.getByTestId('msg-human')).toHaveCount(7);
-  // agent replies live in threads under the asking message: three threads, four replies
+  // Replies live in threads under their root message: three threads holding five replies
+  // (four from Chorus, plus Carol's "include ETH too", a reply to Alice's message).
   const toggles = page.getByTestId('thread-toggle');
   await expect(toggles).toHaveCount(3);
   await expect
     .poll(async () => (await toggles.evaluateAll((els) => els.map((el) => Number(el.getAttribute('data-count'))))).reduce((a, b) => a + b, 0))
-    .toBe(4);
+    .toBe(5);
   const all = page.getByTestId('threads-toggle-all');
-  if ((await all.getAttribute('data-open')) === null) await all.click();
+  if ((await all.getAttribute('data-open')) === null) {
+    // collapsed: only the six top-level messages are rows in the main chat
+    await expect(page.getByTestId('msg-human')).toHaveCount(6);
+    await expect(page.getByTestId('msg-agent')).toHaveCount(0);
+    await all.click();
+  }
+  await expect(page.getByTestId('msg-human')).toHaveCount(7);
   await expect(page.getByTestId('msg-agent')).toHaveCount(4);
   await expect(page.getByTestId('mark-stale')).toHaveCount(1);
   await expect(page.getByTestId('correction-badge')).toHaveCount(1);
@@ -39,8 +45,9 @@ test('worked_example: mock run from the UI, then the recorded trace in replay', 
   await expect(page.getByTestId('metrics-bar')).toHaveCount(0);
 
   await expect(page.getByTestId('run-status')).toHaveAttribute('data-status', 'finished', { timeout: 30_000 });
-  // threads start collapsed: no agent reply is a row in the main chat
+  // threads start collapsed: no reply, from Chorus or a person, is a row in the main chat
   await expect(page.getByTestId('msg-agent')).toHaveCount(0);
+  await expect(page.getByTestId('msg-human')).toHaveCount(6);
 
   await expectFinishedRun(page);
   // exactly one stale refusal, and it is on R1's row

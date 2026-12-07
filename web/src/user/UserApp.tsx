@@ -7,6 +7,7 @@ import { ASSISTANT_NAME } from '../components/Mentions';
 import { ME, typingLine, typists } from './logic';
 import MessageList from './MessageList';
 import { LEVELS, TOAST_MS, useUser, type Toast } from './store';
+import ThreadPane from './ThreadPane';
 import UserComposer, { CHANNEL } from './UserComposer';
 
 function Presence({ ring }: { ring: string }) {
@@ -316,7 +317,7 @@ export default function UserApp() {
     void boot();
   }, [boot]);
   return (
-    <div className="flex h-full min-w-[820px] bg-white" data-testid="user-view">
+    <div className="flex h-full min-w-[960px] bg-white" data-testid="user-view">
       <Sidebar />
       <main className="flex min-w-0 flex-1 flex-col">
         <Header />
@@ -326,6 +327,7 @@ export default function UserApp() {
         <TypingLine />
         <UserComposer />
       </main>
+      <ThreadPane />
       <Toasts />
     </div>
   );

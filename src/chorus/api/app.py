@@ -279,7 +279,7 @@ def create_app(
 
         unsubscribe = rt.engine.subscribe(on_event, chat_id)
         try:
-            msg = rt.post_message(body.sender, body.text, body.reply_to)
+            msg = rt.post_message(body.sender, body.text, body.reply_to, body.broadcast)
         except BadMessage as e:
             raise HTTPException(400, str(e)) from None
         finally:

@@ -74,6 +74,7 @@ export interface Message {
   is_agent: boolean;
   text: string;
   reply_to: number | null;
+  broadcast?: boolean;
   mentions_agent: boolean;
   request_id: string | null;
   version: number | null;

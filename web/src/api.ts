@@ -90,11 +90,12 @@ export const api = {
   coworkers: (chatId: string) => request<CoworkersInfo>('GET', `/api/chats/${encodeURIComponent(chatId)}/coworkers`),
   setCoworkers: (chatId: string, activity: CoworkerLevel) =>
     request<CoworkersInfo>('PUT', `/api/chats/${encodeURIComponent(chatId)}/coworkers`, { activity }),
-  postMessage: (chatId: string, sender: string, text: string, replyTo: number | null) =>
+  /** `broadcast` ("also send to the channel") only means something on a thread reply. */
+  postMessage: (chatId: string, sender: string, text: string, replyTo: number | null, broadcast = false) =>
     request<{ seq: number; eid: number }>(
       'POST',
       `/api/chats/${encodeURIComponent(chatId)}/messages`,
-      replyTo === null ? { sender, text } : { sender, text, reply_to: replyTo },
+      replyTo === null ? { sender, text } : { sender, text, reply_to: replyTo, ...(broadcast ? { broadcast: true } : {}) },
     ),
   runScenario: (name: string, body: { mode: ChatMode; speed?: number; serial?: boolean }) =>
     request<{ chat_id: string }>('POST', `/api/scenarios/${encodeURIComponent(name)}/run`, body),

@@ -20,6 +20,7 @@ class Message(BaseModel):
     is_agent: bool = False
     text: str
     reply_to: int | None = None
+    broadcast: bool = False  # a thread reply also shown in the channel (only with reply_to)
     mentions_agent: bool = False
     request_id: str | None = None
     version: int | None = None

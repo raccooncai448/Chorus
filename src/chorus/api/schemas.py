@@ -47,6 +47,7 @@ class MessageIn(_Body):
     sender: str = Field(min_length=1, max_length=64)
     text: str = Field(min_length=1, max_length=4000)
     reply_to: int | None = None
+    broadcast: bool = False  # also show a thread reply in the channel; ignored without reply_to
 
 
 class MessageOut(BaseModel):
