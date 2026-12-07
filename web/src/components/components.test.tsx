@@ -61,17 +61,60 @@ describe('stage strip', () => {
 });
 
 describe('chat panel', () => {
-  it('renders messages in seq order with tags, quotes and one correction badge', () => {
+  it('keeps agent replies out of the main chat, in collapsed threads under the asking message', () => {
     render(<ChatPanel />);
     seek(events.length);
     expect(screen.getAllByTestId('msg-human')).toHaveLength(7);
+    expect(screen.queryAllByTestId('msg-agent')).toHaveLength(0);
+    expect(screen.queryAllByTestId('thread')).toHaveLength(0);
+
+    const toggles = screen.getAllByTestId('thread-toggle');
+    expect(toggles.map((el) => [Number(el.closest('[data-testid="msg-human"]')!.getAttribute('data-seq')), el.getAttribute('data-count')])).toEqual([
+      [1, '2'],
+      [2, '1'],
+      [6, '1'],
+    ]);
+    expect(toggles[0].textContent).toContain('2 replies');
+    expect(toggles[0].textContent).toContain('29.9 s');
+    expect(toggles[1].textContent).toContain('1 reply');
+    expect(toggles[1].getAttribute('aria-expanded')).toBe('false');
+
+    // one thread opens and closes on its own
+    fireEvent.click(toggles[0]);
+    const thread = screen.getByTestId('thread');
+    expect(within(thread).getAllByTestId('msg-agent').map((el) => el.getAttribute('data-seq'))).toEqual(['9', '11']);
+    expect(screen.getAllByTestId('msg-agent')).toHaveLength(2);
+    expect(useStore.getState().selected).toBeNull(); // the toggle does not select the request
+    fireEvent.click(screen.getAllByTestId('thread-toggle')[0]);
+    expect(screen.queryAllByTestId('msg-agent')).toHaveLength(0);
+  });
+
+  it('updates a collapsed thread counter as replies arrive', () => {
+    render(<ChatPanel />);
+    seekPos(19.1);
+    const r1 = () => screen.getAllByTestId('thread-toggle').find((el) => el.closest('[data-seq="1"]'))!;
+    expect(r1().getAttribute('data-count')).toBe('1');
+    expect(r1().querySelector('.thread-bump')).toBeNull();
+    seek(events.length);
+    expect(r1().getAttribute('data-count')).toBe('2');
+    expect(r1().querySelector('.thread-bump')).not.toBeNull();
+    expect(screen.queryAllByTestId('msg-agent')).toHaveLength(0);
+  });
+
+  it('expand all shows every reply with tags, quotes and one correction badge', () => {
+    render(<ChatPanel />);
+    seek(events.length);
+    fireEvent.click(screen.getByTestId('threads-toggle-all'));
+    expect(screen.getAllByTestId('msg-human')).toHaveLength(7);
     const agent = screen.getAllByTestId('msg-agent');
     expect(agent).toHaveLength(4);
-    expect(agent.map((el) => within(el).getByTestId('msg-tag').textContent)).toEqual(['R2v2', 'R3v6', 'R1v8', 'R1v10']);
+    // DOM order is thread by thread: R1's two replies sit under message 1
+    expect(agent.map((el) => within(el).getByTestId('msg-tag').textContent)).toEqual(['R1v8', 'R1v10', 'R2v2', 'R3v6']);
+    for (const el of agent) expect(el.closest('[data-testid="thread"]')).not.toBeNull();
 
     const badges = screen.getAllByTestId('correction-badge');
     expect(badges).toHaveLength(1);
-    const correction = agent[3];
+    const correction = agent[1];
     expect(correction.contains(badges[0])).toBe(true);
     expect(correction.getAttribute('data-kind')).toBe('correction');
     // a correction quotes the answer it replaces
@@ -80,6 +123,9 @@ describe('chat panel', () => {
     // Carol's reply-to amendment quotes Alice's original message
     const carol = screen.getAllByTestId('msg-human').find((el) => el.getAttribute('data-seq') === '8')!;
     expect(carol.textContent).toContain("@agent summarize this week's BTC funding rates");
+
+    fireEvent.click(screen.getByTestId('threads-toggle-all'));
+    expect(screen.queryAllByTestId('msg-agent')).toHaveLength(0);
   });
 
   it('is empty at the start and has no composer in replay', () => {
@@ -99,7 +145,8 @@ describe('chat panel', () => {
       </>,
     );
     seek(events.length);
-    fireEvent.click(screen.getAllByTestId('msg-agent')[2]); // R1's answer
+    fireEvent.click(screen.getByTestId('threads-toggle-all'));
+    fireEvent.click(screen.getAllByTestId('msg-agent')[0]); // R1's answer
     expect(useStore.getState().selected).toBe('fx:1');
     const selectedSeqs = [...screen.getAllByTestId('msg-human'), ...screen.getAllByTestId('msg-agent')]
       .filter((el) => el.getAttribute('data-selected'))

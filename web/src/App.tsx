@@ -3,7 +3,6 @@ import AgentCards from './components/AgentCards';
 import BoardTable from './components/BoardTable';
 import ChatPanel from './components/ChatPanel';
 import EventFeed from './components/EventFeed';
-import MetricsBar from './components/MetricsBar';
 import StageStrip from './components/StageStrip';
 import Timeline from './components/Timeline';
 import Transport from './components/Transport';
@@ -73,7 +72,6 @@ export default function App() {
         </section>
       </main>
       <Transport />
-      <MetricsBar />
     </div>
   );
 }

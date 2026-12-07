@@ -98,7 +98,6 @@ describe('committed traces', () => {
             return `${r.label} v${r.version} posted ${r.emitted} ${r.phase}`;
           }),
           agents: st.agentIds.length,
-          counts: st.counts,
         }).toMatchSnapshot();
       });
 

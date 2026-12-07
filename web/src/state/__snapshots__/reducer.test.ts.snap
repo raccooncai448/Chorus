@@ -125,20 +125,6 @@ exports[`reducer over the worked example > snapshots the final state 1`] = `
     },
   },
   "count": 101,
-  "counts": {
-    "byMethod": {
-      "oracle": 7,
-    },
-    "classified": 7,
-    "corrections": 1,
-    "folds": 3,
-    "stale": 1,
-  },
-  "firstReplyT": {
-    "fx:1": 19.1,
-    "fx:2": 3,
-    "fx:6": 7,
-  },
   "lastEid": 101,
   "messages": {
     "1": {

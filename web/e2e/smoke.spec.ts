@@ -8,6 +8,14 @@ const TRACE = 'worked_example.mock';
 
 async function expectFinishedRun(page: Page) {
   await expect(page.getByTestId('msg-human')).toHaveCount(7);
+  // agent replies live in threads under the asking message: three threads, four replies
+  const toggles = page.getByTestId('thread-toggle');
+  await expect(toggles).toHaveCount(3);
+  await expect
+    .poll(async () => (await toggles.evaluateAll((els) => els.map((el) => Number(el.getAttribute('data-count'))))).reduce((a, b) => a + b, 0))
+    .toBe(4);
+  const all = page.getByTestId('threads-toggle-all');
+  if ((await all.getAttribute('data-open')) === null) await all.click();
   await expect(page.getByTestId('msg-agent')).toHaveCount(4);
   await expect(page.getByTestId('mark-stale')).toHaveCount(1);
   await expect(page.getByTestId('correction-badge')).toHaveCount(1);
@@ -28,13 +36,15 @@ test('worked_example: mock run from the UI, then the recorded trace in replay', 
   await page.getByTestId('speed-select').selectOption('8');
   await expect(page.getByTestId('serial-checkbox')).not.toBeChecked();
   await page.getByTestId('run-button').click();
+  await expect(page.getByTestId('metrics-bar')).toHaveCount(0);
 
   await expect(page.getByTestId('run-status')).toHaveAttribute('data-status', 'finished', { timeout: 30_000 });
+  // threads start collapsed: no agent reply is a row in the main chat
+  await expect(page.getByTestId('msg-agent')).toHaveCount(0);
 
   await expectFinishedRun(page);
   // exactly one stale refusal, and it is on R1's row
   await expect(page.getByTestId('timeline-row-R1').getByTestId('mark-stale')).toHaveCount(1);
-  await expect(page.getByTestId('metric-stale')).toContainText('1');
   // the refusal banner is gone once R1 was answered
   await expect(page.getByTestId('stale-banner')).toHaveCount(0);
 

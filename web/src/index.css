@@ -133,3 +133,16 @@ body {
 .banner-in {
   animation: banner-in 220ms ease-out;
 }
+
+/* A collapsed thread's counter flashes when a new reply lands. */
+@keyframes thread-bump {
+  from {
+    background: #c3ccf7;
+  }
+  to {
+    background: transparent;
+  }
+}
+.thread-bump {
+  animation: thread-bump 1200ms ease-out;
+}

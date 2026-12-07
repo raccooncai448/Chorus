@@ -6,12 +6,15 @@ TAG ?= $(MODE)
 PORT ?= 8000
 UV ?= uv run
 
-.PHONY: setup test lint pytest web-test e2e fuzz sim types dev demo record eval-router
+.PHONY: quick setup test lint pytest web-test e2e fuzz sim types dev demo record eval-router
 
 setup:  ## uv sync; npm ci in web/; install the Playwright browser
 	uv sync
 	cd web && npm ci
 	cd web && npx playwright install chromium
+
+quick:  ## core tests only, a few seconds: unit tests and every scenario in the simulator
+	$(UV) pytest -q tests/unit tests/sim/test_scenarios.py
 
 test: lint pytest web-test  ## ruff, mypy, pytest, vitest run
 

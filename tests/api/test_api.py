@@ -88,10 +88,9 @@ def test_run_a_scenario_end_to_end_in_mock_mode(client):
     scenarios = {s["name"]: s for s in client.get("/api/scenarios").json()}
     we = scenarios["worked_example"]
     assert set(we) == {
-        "name", "description", "people", "duration_s", "live_ok", "serial_baseline_median_s", "concurrent_median_s",
+        "name", "description", "people", "duration_s", "live_ok",
     }
     assert we["people"] == ["Alice", "Bob", "Carol"] and we["duration_s"] == 25.0 and we["live_ok"] is True
-    assert scenarios["burst"]["serial_baseline_median_s"] > 3 * scenarios["burst"]["concurrent_median_s"]
     assert scenarios["deadline"]["live_ok"] is False
 
     r = client.post("/api/scenarios/worked_example/run", json={"mode": "mock", "speed": 16})
@@ -212,19 +211,18 @@ def test_static_app_is_served_with_a_fallback(tmp_path):
     (dist / "assets").mkdir(parents=True)
     (dist / "index.html").write_text("<html>chorus</html>")
     (dist / "assets" / "app.js").write_text("console.log(1)")
-    app = create_app(sim_settings(), db_path=":memory:", probe_live=False, static_dir=dist, baselines=False)
+    app = create_app(sim_settings(), db_path=":memory:", probe_live=False, static_dir=dist)
     with TestClient(app) as c:
         assert "chorus" in c.get("/").text
         assert c.get("/assets/app.js").text == "console.log(1)"
         assert "chorus" in c.get("/some/client/route").text
         assert c.get("/api/nope").status_code == 404
         assert c.get("/api/config").json()["live_available"] is False
-        assert c.get("/api/scenarios").json()[0]["serial_baseline_median_s"] is None
 
 
 def test_fresh_database_by_default_and_recovery_on_request(tmp_path):
     db = str(tmp_path / "chorus.db")
-    kwargs = {"db_path": db, "probe_live": False, "static_dir": tmp_path / "none", "baselines": False}
+    kwargs = {"db_path": db, "probe_live": False, "static_dir": tmp_path / "none"}
     with TestClient(create_app(sim_settings(), **kwargs)) as c:
         chat_id = c.post("/api/chats", json={"mode": "mock"}).json()["chat_id"]
         c.post(f"/api/chats/{chat_id}/messages", json={"sender": "Alice", "text": "hello there"})

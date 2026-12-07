@@ -103,6 +103,15 @@ to, if the reply-to hint names one; then the sender's own request that the messa
 continues; then the most recently active request it could refer to. If the message needs a target \
 and no candidate fits, it is NEW when it mentions @agent and CHATTER when it does not.
 
+# Replies
+
+When the reply-to hint names a request, the message was written inside that request's thread \
+(as a reply to the question, to one of your answers, or to a later message in the thread). Such a \
+message is never NEW: it is AMEND if it changes that request's answer, FOLLOW_UP with that request \
+as target if it asks for something further (including the same work for a different asset or \
+person, "do the same for me but with DOGE"), CANCEL if it withdraws it, or CHATTER if it asks \
+for nothing ("thanks", "nice"). This holds whoever wrote the reply, with or without @agent.
+
 # Confidence
 
 Give the probability that your label and target are right. Use 0.9 or more only when the message \

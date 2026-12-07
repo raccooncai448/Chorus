@@ -4,13 +4,11 @@
     app = create_app(settings, db_path=":memory:", probe_live=False)     # tests
 
 The lifespan owns the Engine: it starts from a fresh database unless `recover` is set, probes
-the model API when a key is present, and computes each scenario's serial and concurrent
-baseline once in the simulator. Environment (set by `chorus serve`): CHORUS_RECOVER,
+the model API when a key is present. Environment (set by `chorus serve`): CHORUS_RECOVER,
 CHORUS_STATIC, CHORUS_DB, CHORUS_MOCK, CHORUS_TRACES.
 """
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import json
 import logging
@@ -31,7 +29,6 @@ from chorus.engine import Engine
 from chorus.ingest import BadMessage
 from chorus.player import LiveKit, ScenarioPlayer
 from chorus.scenarios import Scenario, load_all
-from chorus.sim import metrics
 
 log = logging.getLogger("chorus.api")
 ROOT = Path(__file__).resolve().parents[3]
@@ -116,27 +113,12 @@ class Server:
         self.live_status = live_mod.LiveStatus(False, "ANTHROPIC_API_KEY is not set; live mode is unavailable.")
         self.kit: LiveKit | None = None
         self.scenarios: dict[str, Scenario] = {}
-        self.baselines: dict[str, tuple[float | None, float | None]] = {}
         self.players: list[ScenarioPlayer] = []
 
     def require_live(self) -> LiveKit:
         if self.kit is None or not self.live_status.available:
             raise HTTPException(409, f"Live mode is unavailable: {self.live_status.detail}")
         return self.kit
-
-
-def compute_baselines(scenarios: list[Scenario]) -> dict[str, tuple[float | None, float | None]]:
-    """(serial median, concurrent median) of time to first reply, from two simulator runs each.
-    Runs its own virtual-time loops: call it in a worker thread."""
-    out: dict[str, tuple[float | None, float | None]] = {}
-    for sc in scenarios:
-        try:
-            serial, concurrent = metrics.baselines(sc)
-            out[sc.name] = (serial.median_first_reply_s, concurrent.median_first_reply_s)
-        except Exception:
-            log.exception("baseline for %s failed", sc.name)
-            out[sc.name] = (None, None)
-    return out
 
 
 def create_app(
@@ -147,7 +129,6 @@ def create_app(
     static_dir: str | Path | None = None,
     traces_dir: str | Path | None = None,
     probe_live: bool | None = None,
-    baselines: bool = True,
     ping_s: float | None = None,
 ) -> FastAPI:
     cfg = settings or load_settings()
@@ -181,8 +162,6 @@ def create_app(
             log.exception("could not load the scenarios")
             all_scenarios = []
         srv.scenarios = {s.name: s for s in all_scenarios}
-        if baselines:
-            srv.baselines = await asyncio.to_thread(compute_baselines, all_scenarios)
         if do_recover:
             recovered = engine.recover_chats(**_recovery_kwargs(srv.kit))
             log.info("recovered %d chat(s) from %s", len(recovered), path)
@@ -280,11 +259,10 @@ def create_app(
         srv = server()
         out = []
         for sc in srv.scenarios.values():
-            serial, concurrent = srv.baselines.get(sc.name, (None, None))
             out.append(
                 schemas.ScenarioOut(
                     name=sc.name, description=sc.description, people=sc.people, duration_s=sc.duration_s,
-                    live_ok=sc.live_ok, serial_baseline_median_s=serial, concurrent_median_s=concurrent,
+                    live_ok=sc.live_ok,
                 )
             )
         return out

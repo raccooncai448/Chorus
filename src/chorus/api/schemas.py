@@ -50,8 +50,6 @@ class ScenarioOut(BaseModel):
     people: list[str]
     duration_s: float
     live_ok: bool
-    serial_baseline_median_s: float | None
-    concurrent_median_s: float | None
 
 
 class RunIn(_Body):

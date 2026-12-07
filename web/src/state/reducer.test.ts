@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import fixtureJson from '../fixtures/worked_example.fixture.json';
 import type { TraceFile } from '../api';
-import { inFlight, initialState, medianFirstReply, messageRequests, reduce, shareWithoutModel, threadOrder } from './reducer';
+import { chatThreads, inFlight, initialState, messageRequests, reduce, threadOrder } from './reducer';
 import { advance, duration, fold, indexAtTime, ticks, timeAtIndex } from './replay';
 import { useStore } from './store';
 import type { ChorusEvent } from './types.gen';
@@ -34,12 +34,8 @@ describe('reducer over the worked example', () => {
     expect(st.agentIds).toEqual(['A1', 'A2']);
     expect(st.requestAgent).toEqual({ [R1]: 'A1', [R2]: 'A2', [R3]: 'A2' });
 
-    expect(st.counts).toEqual({ stale: 1, corrections: 1, folds: 3, classified: 7, byMethod: { oracle: 7 } });
     expect(st.stale).toEqual([]);
     expect(inFlight(st)).toBe(0);
-    expect(shareWithoutModel(st)).toBe(1);
-    // first replies: R2 at 3.0 (created 1.0), R3 at 7.0 (5.0), R1 at 19.1 (0.0)
-    expect(medianFirstReply(st)).toBeCloseTo(2.0, 6);
   });
 
   it('snapshots the final state', () => {
@@ -78,6 +74,28 @@ describe('reducer over the worked example', () => {
     const map = messageRequests(fold(events));
     expect(map).toEqual({ 1: R1, 5: R1, 8: R1, 10: R1, 9: R1, 11: R1, 2: R2, 4: R2, 6: R3, 7: R3 });
     expect(map[3]).toBeUndefined(); // chatter
+  });
+
+  it('threads every agent reply under the message that created its request', () => {
+    const st = fold(events);
+    expect(chatThreads(st)).toEqual({
+      main: [1, 2, 3, 5, 6, 8, 10],
+      replies: { 1: [9, 11], 2: [4], 6: [7] },
+    });
+    // before the correction R1's thread holds one reply; before any reply there is no thread
+    const corrAt = events.findIndex((e) => e.type === 'reply_posted' && e.payload.kind === 'correction');
+    expect(chatThreads(fold(events, corrAt)).replies[1]).toEqual([9]);
+    expect(chatThreads(fold(events, 5)).replies).toEqual({});
+  });
+
+  it('keeps an agent message with no host as a main row, and follows reply_to without a request', () => {
+    const st = fold(events);
+    const orphan = { ...st.messages[4], seq: 12, request_id: null, reply_to: null };
+    const chained = { ...st.messages[4], seq: 13, request_id: 'gone', reply_to: 9 };
+    const withBoth = { ...st, seqs: [...st.seqs, 12, 13], messages: { ...st.messages, 12: orphan, 13: chained } };
+    const th = chatThreads(withBoth);
+    expect(th.main).toContain(12);
+    expect(th.replies[1]).toEqual([9, 11, 13]);
   });
 
   it('raises the stale banner at the refusal and clears it at the next reply', () => {

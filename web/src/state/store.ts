@@ -51,6 +51,13 @@ export interface RunForm {
   serial: boolean;
 }
 
+export interface ThreadsOpen {
+  allOpen: boolean;
+  over: Record<number, boolean>; // host message seq -> open
+}
+const closedThreads = (): ThreadsOpen => ({ allOpen: false, over: {} });
+export const threadOpen = (th: ThreadsOpen, seq: number) => th.over[seq] ?? th.allOpen;
+
 export interface Store {
   tab: 'live' | 'replay';
   config: Config | null;
@@ -63,6 +70,8 @@ export interface Store {
   replay: ReplaySlice;
   selected: string | null;
   replyTo: number | null;
+  /** Which reply threads are open in the chat: a default for all, plus per-host-message overrides. */
+  threads: ThreadsOpen;
   persona: string;
   focus: Focus | null;
   /** Largest extent (seconds) seen per scenario, so two runs of one scenario share a time scale. */
@@ -87,6 +96,8 @@ export interface Store {
   setPauseOnStale: (on: boolean) => void;
   select: (requestId: string | null) => void;
   setReplyTo: (seq: number | null) => void;
+  toggleThread: (seq: number) => void;
+  setAllThreads: (open: boolean) => void;
   setPersona: (name: string) => void;
   clearError: () => void;
 }
@@ -220,6 +231,7 @@ export const useStore = create<Store>((set, get) => {
     replay: emptyReplay(),
     selected: null,
     replyTo: null,
+    threads: closedThreads(),
     persona: PERSONAS[0],
     focus: null,
     extents: {},
@@ -244,7 +256,7 @@ export const useStore = create<Store>((set, get) => {
     setTab(tab) {
       if (tab === get().tab) return;
       if (tab === 'live') get().pause();
-      set({ tab, selected: null, replyTo: null, focus: null });
+      set({ tab, selected: null, replyTo: null, focus: null, threads: closedThreads() });
     },
 
     setForm(patch) {
@@ -255,7 +267,7 @@ export const useStore = create<Store>((set, get) => {
       if (modeChanged && get().live.chatId && !get().live.starting) {
         socket?.close();
         socket = null;
-        set({ live: emptyLive(), selected: null, replyTo: null, focus: null });
+        set({ live: emptyLive(), selected: null, replyTo: null, focus: null, threads: closedThreads() });
       }
     },
 
@@ -268,6 +280,7 @@ export const useStore = create<Store>((set, get) => {
         live: { ...emptyLive(), mode: form.mode, scenario: form.scenario, speed: form.mode === 'mock' ? form.speed : 1, serial: form.serial, starting: true },
         selected: null,
         replyTo: null,
+        threads: closedThreads(),
         focus: null,
         error: null,
         conn: 'idle',
@@ -295,7 +308,7 @@ export const useStore = create<Store>((set, get) => {
           const mode = get().form.mode;
           const created = await api.createChat(mode);
           chatId = created.chat_id;
-          set({ live: { ...emptyLive(), chatId, mode }, error: null });
+          set({ live: { ...emptyLive(), chatId, mode }, error: null, threads: closedThreads() });
           connect(chatId);
         }
         const replyTo = get().replyTo;
@@ -368,6 +381,7 @@ export const useStore = create<Store>((set, get) => {
         extents: { ...get().extents, [key]: Math.max(get().extents[key] ?? 0, duration(events)) },
         selected: null,
         replyTo: null,
+        threads: closedThreads(),
         focus: null,
       });
     },
@@ -434,6 +448,13 @@ export const useStore = create<Store>((set, get) => {
     },
     setReplyTo(seq) {
       set({ replyTo: seq });
+    },
+    toggleThread(seq) {
+      const th = get().threads;
+      set({ threads: { ...th, over: { ...th.over, [seq]: !threadOpen(th, seq) } } });
+    },
+    setAllThreads(open) {
+      set({ threads: { allOpen: open, over: {} } });
     },
     setPersona(name) {
       set({ persona: name });

@@ -116,7 +116,6 @@ def test_validation_passes_a_good_decision_through():
         (Decision(Kind.FOLLOW_UP, r2, 0.9, "x", "model"), message(t, "Bob", "same for SOL")),
         (Decision(Kind.CANCEL, r2, 0.9, "x", "model"), message(t, "Bob", "drop it")),
         (Decision(Kind.NEW, None, 0.9, "x", "model"), message(t, "Dave", "@agent hi")),
-        (Decision(Kind.NEW, None, 0.9, "x", "model"), message(t, "Dave", "and for SOL?", reply_to=3)),  # reply to an agent reply
         (Decision(Kind.CHATTER, None, 0.9, "x", "model"), message(t, "Dave", "lol")),
     ]:
         assert validate(d, m, cands(t), t.state, S) == d
@@ -166,7 +165,7 @@ def test_validation_low_confidence_takes_the_default():
 DEFAULT_CASES = [
     # (name, sender, text, reply_to, proposed target, kind, target label, reading)
     ("@agent: a new request", "Dave", "@agent something", None, None, Kind.NEW, None, "treated as a new request"),
-    ("@agent wins over reply-to", "Dave", "@agent something", 2, None, Kind.NEW, None, "treated as a new request"),
+    ("reply-to wins over @agent", "Dave", "@agent something", 2, None, Kind.FOLLOW_UP, "R2", "treated as a follow-up to R2"),
     ("reply-to an active request", "Dave", "hmm", 2, None, Kind.FOLLOW_UP, "R2", "treated as a follow-up to R2"),
     ("reply-to an agent reply", "Dave", "hmm", 3, None, Kind.FOLLOW_UP, "R1", "treated as a follow-up to R1"),
     ("reply-to a cancelled request falls through", "Dave", "hmm", 4, None, Kind.CHATTER, None, None),
@@ -240,3 +239,35 @@ def test_rules_never_contradict_a_scenario_label(name):
     assert checked == len(scenario.all_messages())
     if name in ("worked_example", "burst", "chatter_heavy", "cancel_midflight"):
         assert fired > 0
+
+
+# ---- replies anywhere down a chain stay in the thread ----
+
+
+def test_new_by_reply_becomes_a_follow_up_in_that_thread():
+    t, r1, _r2, _r3 = world()
+    for reply_to in (1, 3):  # the question, the agent's answer
+        m = message(t, "Dave", "@agent same for DOGE", reply_to=reply_to)
+        d = validate(Decision(Kind.NEW, None, 0.9, "x", "model"), m, cands(t), t.state, S)
+        assert (d.kind, d.target) == (Kind.FOLLOW_UP, r1)
+
+
+def test_reply_chain_resolves_through_unrouted_messages():
+    from chorus.router.classifier import resolve_reply_to
+
+    t, r1, _r2, _r3 = world()
+    chatter = message(t, "Dave", "nice", reply_to=3)  # chatter replying to R1's answer
+    t.state.messages[chatter.seq] = chatter
+    deeper = Message(chat_id="c", seq=chatter.seq + 1, sender="Erin", text="@agent and DOGE?", reply_to=chatter.seq, mentions_agent=True)
+    assert resolve_reply_to(t.state, deeper.reply_to).id == r1
+    d = validate(Decision(Kind.NEW, None, 0.9, "x", "model"), deeper, cands(t), t.state, S)
+    assert (d.kind, d.target) == (Kind.FOLLOW_UP, r1)
+
+
+def test_reply_target_is_a_candidate_however_old():
+    t, r1, _r2, _r3 = world()
+    old = Board(t.state).candidates(10_000.0, S.CANDIDATE_WINDOW_S)
+    assert all(c.id != r1 for c in old)  # R1 was answered long ago
+    m = message(t, "Dave", "and for SOL?", reply_to=3)
+    d = validate(Decision(Kind.FOLLOW_UP, r1, 0.9, "x", "model"), m, old, t.state, S)
+    assert (d.kind, d.target) == (Kind.FOLLOW_UP, r1)

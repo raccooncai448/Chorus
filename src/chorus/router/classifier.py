@@ -43,16 +43,28 @@ class Classifier(Protocol):
 
 def resolve_reply_to(state: ChatState, reply_to: int | None) -> Request | None:
     """A reply_to seq resolves to a request if it is that request's origin_seq, the seq of one
-    of its turns, or the seq of one of its replies."""
-    if reply_to is None:
-        return None
-    m = state.messages.get(reply_to)
-    if m is not None and m.is_agent and m.request_id is not None:
-        return state.requests.get(m.request_id)
-    for r in state.requests.values():
-        if r.origin_seq == reply_to or any(t.seq == reply_to for t in r.turns):
-            return r
+    of its turns, or the seq of one of its replies. A reply to a message that belongs to no
+    request (chatter inside a thread, say) resolves through that message's own reply_to, so a
+    reply anywhere down a chain lands on the request the chain hangs from."""
+    seen = 0
+    while reply_to is not None and seen < 64:
+        seen += 1
+        m = state.messages.get(reply_to)
+        if m is not None and m.is_agent and m.request_id is not None:
+            return state.requests.get(m.request_id)
+        # Latest first: a message that both created a follow-up and sits in a chain is its own request.
+        for r in reversed(list(state.requests.values())):
+            if r.origin_seq == reply_to or any(t.seq == reply_to for t in r.turns):
+                return r
+        reply_to = m.reply_to if m is not None else None
     return None
+
+
+def with_reply_target(cands: list[Request], replied: Request | None) -> list[Request]:
+    """The request a message replies to is always a candidate while it is active, however old."""
+    if replied is None or replied.status != "active" or any(c.id == replied.id for c in cands):
+        return cands
+    return [*cands, replied]
 
 
 def belongs_to(r: Request, sender: str) -> bool:
@@ -91,11 +103,12 @@ def default_decision(
             Kind.FOLLOW_UP, t.id, conf, reason, "default", True, f"treated as a follow-up to {t.label}"
         )
 
-    if msg.mentions_agent:
-        return Decision(Kind.NEW, None, conf, reason, "default", True, "treated as a new request")
+    # A reply stays in the thread it was written in: reply-to outranks @agent.
     t = resolve_reply_to(state, msg.reply_to)
     if t is not None and t.status == "active":
         return follow_up(t)
+    if msg.mentions_agent:
+        return Decision(Kind.NEW, None, conf, reason, "default", True, "treated as a new request")
     if proposed is not None and proposed.target is not None:
         p = _find(cands, proposed.target)
         if p is not None and p.status == "active":
@@ -108,6 +121,8 @@ def default_decision(
 
 def validate(d: Decision, msg: Message, cands: list[Request], state: ChatState, settings: Settings) -> Decision:
     """Always on, after any decision. May downgrade; the order of checks is the spec's."""
+    replied = resolve_reply_to(state, msg.reply_to)
+    cands = with_reply_target(cands, replied)
     target = _find(cands, d.target)
     if d.kind in (Kind.AMEND, Kind.FOLLOW_UP, Kind.CANCEL) and target is None:
         return default_decision(
@@ -125,6 +140,12 @@ def validate(d: Decision, msg: Message, cands: list[Request], state: ChatState, 
             )
     if d.confidence < settings.ROUTER_MIN_CONFIDENCE:
         return default_decision(msg, cands, d, f"low confidence {d.confidence:.2f} ({d.reason})", state)
+    if d.kind == Kind.NEW and replied is not None and replied.status == "active":
+        # A reply anywhere down a request's chain is handled in that thread, by the agent that
+        # did the work: never as an unrelated new request.
+        return replace(
+            d, kind=Kind.FOLLOW_UP, target=replied.id, reason=f"reply in {replied.label}'s thread ({d.reason})"
+        )
     if d.kind in (Kind.NEW, Kind.CHATTER) and d.target is not None:
         return replace(d, target=None)
     return d
@@ -143,11 +164,13 @@ class HeuristicClassifier:
         return self.decide(msg)
 
     def decide(self, msg: Message) -> Decision:
-        if msg.mentions_agent:
-            return Decision(Kind.NEW, None, 1.0, "mentions @agent", "heuristic")
         t = resolve_reply_to(self.state, msg.reply_to)
         if t is not None and t.status == "active":
+            if msg.mentions_agent:
+                return Decision(Kind.FOLLOW_UP, t.id, 1.0, f"addressed reply in {t.label}'s thread", "heuristic")
             return Decision(Kind.AMEND, t.id, 1.0, f"reply to {t.label}", "heuristic")
+        if msg.mentions_agent:
+            return Decision(Kind.NEW, None, 1.0, "mentions @agent", "heuristic")
         mine = senders_active_unsettled(self.state, msg.sender)
         if len(mine) == 1:
             return Decision(Kind.AMEND, mine[0].id, 1.0, f"sender's only open request {mine[0].label}", "heuristic")

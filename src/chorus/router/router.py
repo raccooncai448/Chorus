@@ -7,7 +7,14 @@ from typing import TYPE_CHECKING
 
 from chorus import events as ev
 from chorus.router import rules
-from chorus.router.classifier import Decision, Kind, default_decision, validate
+from chorus.router.classifier import (
+    Decision,
+    Kind,
+    default_decision,
+    resolve_reply_to,
+    validate,
+    with_reply_target,
+)
 from chorus.state import Message, Request, Turn
 from chorus.store import atomic
 
@@ -36,9 +43,20 @@ class Router:
         #: (seq, rule decision or None) per message, when rt.shadow_rules is on and rules are off.
         self.rule_shadow: list[tuple[int, Decision | None]] = []
 
-    def candidates(self) -> list[Request]:
+    def candidates(self, msg: Message | None = None) -> list[Request]:
         rt = self.rt
-        return rt.board.candidates(rt.now(), rt.settings.CANDIDATE_WINDOW_S, CANDIDATE_CAP)
+        cands = rt.board.candidates(rt.now(), rt.settings.CANDIDATE_WINDOW_S, CANDIDATE_CAP)
+        if msg is not None:
+            cands = with_reply_target(cands, resolve_reply_to(rt.state, msg.reply_to))
+        return cands
+
+    def hinted(self, msg: Message) -> Message:
+        """For the classifier only: point reply_to straight at the request the reply chain
+        resolves to, so its reply-to hint names that request wherever in the chain the reply sits."""
+        t = resolve_reply_to(self.rt.state, msg.reply_to)
+        if t is None or msg.reply_to == t.origin_seq:
+            return msg
+        return msg.model_copy(update={"reply_to": t.origin_seq})
 
     def recent(self, before_seq: int, n: int = RECENT_N) -> list[Message]:
         msgs = self.rt.state.messages
@@ -55,7 +73,7 @@ class Router:
             t0 = rt.now()
             cands: list[Request] = []
             try:
-                cands = self.candidates()
+                cands = self.candidates(msg)
                 d: Decision | None = None
                 if rt.rules_enabled:
                     d = rules.classify(msg, cands, rt.state, rt.settings, rt.now())
@@ -63,16 +81,17 @@ class Router:
                     self.rule_shadow.append((seq, rules.classify(msg, cands, rt.state, rt.settings, rt.now())))
                 if d is None:
                     d = await asyncio.wait_for(
-                        rt.classifier.classify(msg, cands, self.recent(seq)), rt.settings.ROUTER_TIMEOUT_S
+                        rt.classifier.classify(self.hinted(msg), cands, self.recent(seq)),
+                        rt.settings.ROUTER_TIMEOUT_S,
                     )
                     # The board may have moved while the classifier ran (a request failed or
                     # was answered); validate against the candidates as they are now.
-                    cands = self.candidates()
+                    cands = self.candidates(msg)
                 d = validate(d, msg, cands, rt.state, rt.settings)
             except Exception as e:  # noqa: BLE001 - timeout, API error, bug: the worker must always reach apply
                 if not isinstance(e, asyncio.TimeoutError):
                     log.warning("classifier failed for %s seq %s: %r", rt.chat_id, seq, e)
-                d = default_decision(msg, self.candidates(), None, repr(e), rt.state)
+                d = default_decision(msg, self.candidates(msg), None, repr(e), rt.state)
             self.apply(msg, d, latency_ms=round((rt.now() - t0) * 1000.0, 3))
 
     @atomic

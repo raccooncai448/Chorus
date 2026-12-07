@@ -1,7 +1,7 @@
 // UI state is a fold of events (SPEC 9.2). `reduce` is pure and copy-on-write:
 // it never mutates the state it is given, and it uses nothing but the event.
 // Request and agent rows arrive whole in the payloads and are only upserted;
-// everything else here (timeline tracks, counters, the stale banner) is a
+// everything else here (timeline tracks, the stale banner) is a
 // display projection derived from the same events.
 import type { AgentInfo, ChorusEvent, Message, Request } from './types.gen';
 
@@ -74,14 +74,6 @@ export interface UIState {
   tracks: Record<string, Track>;
   cellT: Record<string, Partial<Record<BoardCell, number>>>; // when a board cell last changed
   stale: StaleBanner[]; // refusals not yet followed by a reply for that request
-  firstReplyT: Record<string, number>; // request id -> t of its first reply of any kind
-  counts: {
-    stale: number;
-    corrections: number;
-    folds: number;
-    classified: number;
-    byMethod: Record<string, number>;
-  };
 }
 
 export function initialState(): UIState {
@@ -104,8 +96,6 @@ export function initialState(): UIState {
     tracks: {},
     cellT: {},
     stale: [],
-    firstReplyT: {},
-    counts: { stale: 0, corrections: 0, folds: 0, classified: 0, byMethod: {} },
   };
 }
 
@@ -178,11 +168,6 @@ export function reduce(s: UIState, ev: ChorusEvent): UIState {
     case 'message_classified': {
       const p = ev.payload;
       n.classified = { ...s.classified, [p.seq]: { ...p } };
-      n.counts = {
-        ...s.counts,
-        classified: s.counts.classified + 1,
-        byMethod: { ...s.counts.byMethod, [p.method]: (s.counts.byMethod[p.method] ?? 0) + 1 },
-      };
       break;
     }
 
@@ -254,7 +239,6 @@ export function reduce(s: UIState, ev: ChorusEvent): UIState {
       upsertAgent(n, p.agent);
       // The first fold just reads the request; only later ones fold an update in.
       if (p.from_version > 0 && p.to_version > p.from_version) {
-        n.counts = { ...n.counts, folds: n.counts.folds + 1 };
         const label = n.requests[p.request_id]?.label ?? p.request_id;
         editTrack(n, p.request_id, t, false, (tr) =>
           tr.marks.push({
@@ -278,7 +262,6 @@ export function reduce(s: UIState, ev: ChorusEvent): UIState {
       const p = ev.payload;
       if (p.verdict === 'stale') {
         const label = n.requests[p.request_id]?.label ?? p.request_id;
-        n.counts = { ...n.counts, stale: n.counts.stale + 1 };
         n.stale = [
           ...s.stale,
           { request_id: p.request_id, stamp: p.stamp, version: p.version, eid: ev.eid, t },
@@ -299,10 +282,8 @@ export function reduce(s: UIState, ev: ChorusEvent): UIState {
       const { message: m, request: r, kind } = ev.payload;
       upsertMessage(n, m);
       upsertRequest(n, r, t);
-      if (s.firstReplyT[r.id] === undefined) n.firstReplyT = { ...s.firstReplyT, [r.id]: t };
       if (s.stale.some((b) => b.request_id === r.id)) n.stale = s.stale.filter((b) => b.request_id !== r.id);
       if (kind === 'answer' || kind === 'correction') {
-        if (kind === 'correction') n.counts = { ...n.counts, corrections: n.counts.corrections + 1 };
         editTrack(n, r.id, t, true, (tr) =>
           tr.marks.push({
             kind,
@@ -331,26 +312,6 @@ export function inFlight(s: UIState): number {
   return s.requestIds.filter((id) => s.requests[id].status === 'active' && !s.requests[id].settled).length;
 }
 
-export function median(xs: number[]): number | null {
-  if (!xs.length) return null;
-  const a = [...xs].sort((x, y) => x - y);
-  const mid = a.length >> 1;
-  return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
-}
-
-/** Median time from request_created to the request's first reply, over requests replied to so far. */
-export function medianFirstReply(s: UIState): number | null {
-  return median(
-    Object.entries(s.firstReplyT).map(([id, t]) => t - (s.requests[id]?.created_t ?? t)),
-  );
-}
-
-/** Share of classified messages that needed no model call. */
-export function shareWithoutModel(s: UIState): number | null {
-  if (!s.counts.classified) return null;
-  return 1 - (s.counts.byMethod.model ?? 0) / s.counts.classified;
-}
-
 /** Requests in display order: threads in creation order, follow-ups under their root. */
 export function threadOrder(s: UIState): { id: string; depth: number }[] {
   const out: { id: string; depth: number }[] = [];
@@ -373,4 +334,47 @@ export function messageRequests(s: UIState): Record<number, string> {
     if (m.request_id) out[seq] = m.request_id;
   }
   return out;
+}
+
+export interface ChatThreads {
+  /** Main-chat rows in seq order: every human message, plus any agent message with no host to sit under. */
+  main: number[];
+  /** Host (human) message seq -> the agent replies shown in its thread, in seq order. */
+  replies: Record<number, number[]>;
+}
+
+/**
+ * Split the chat into main rows and threads. An agent reply sits under the
+ * message that created its request (`origin_seq`), so an answer, its
+ * corrections, a cancel acknowledgement and a failure all share one thread.
+ */
+export function chatThreads(s: UIState): ChatThreads {
+  const main: number[] = [];
+  const replies: Record<number, number[]> = {};
+  const isHost = (seq: number | null | undefined): seq is number =>
+    seq !== null && seq !== undefined && !!s.messages[seq] && !s.messages[seq].is_agent;
+  for (const seq of s.seqs) {
+    const m = s.messages[seq];
+    if (!m.is_agent) {
+      main.push(seq);
+      continue;
+    }
+    let host: number | null = null;
+    const origin = m.request_id ? s.requests[m.request_id]?.origin_seq : null;
+    if (isHost(origin)) host = origin;
+    else {
+      // No request row to go by: follow the reply chain up to a human message.
+      let up = m.reply_to;
+      for (let hops = 0; up !== null && s.messages[up] && hops < 50; hops++) {
+        if (!s.messages[up].is_agent) {
+          host = up;
+          break;
+        }
+        up = s.messages[up].reply_to;
+      }
+    }
+    if (host === null) main.push(seq);
+    else (replies[host] ??= []).push(seq);
+  }
+  return { main, replies };
 }

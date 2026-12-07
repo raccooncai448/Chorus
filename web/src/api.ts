@@ -17,8 +17,6 @@ export interface ScenarioInfo {
   people: string[];
   duration_s: number;
   live_ok: boolean;
-  serial_baseline_median_s: number | null;
-  concurrent_median_s: number | null;
 }
 
 export interface TraceInfo {
