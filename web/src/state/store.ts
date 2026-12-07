@@ -234,6 +234,8 @@ export const useStore = create<Store>((set, get) => {
         const pick = names.includes('worked_example') ? 'worked_example' : (names[0] ?? '');
         if (!names.includes(get().form.scenario)) patch.form = { ...get().form, scenario: pick };
       }
+      // Default to the real model whenever the server says it is available.
+      if (config.status === 'fulfilled' && config.value.live_available) patch.form = { ...(patch.form ?? get().form), mode: 'live' };
       if (traces.status === 'fulfilled') patch.traces = traces.value;
       if (config.status === 'rejected' && !get().replay.trace) patch.error = 'Cannot reach the Chorus server';
       set(patch);
@@ -246,7 +248,15 @@ export const useStore = create<Store>((set, get) => {
     },
 
     setForm(patch) {
+      const modeChanged = patch.mode !== undefined && patch.mode !== get().form.mode;
       set({ form: { ...get().form, ...patch } });
+      // A chat's mode is fixed when it is created, so picking another mode starts a fresh chat:
+      // the next typed message (or Run) creates it in the new mode.
+      if (modeChanged && get().live.chatId && !get().live.starting) {
+        socket?.close();
+        socket = null;
+        set({ live: emptyLive(), selected: null, replyTo: null, focus: null });
+      }
     },
 
     async runScenario() {

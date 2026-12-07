@@ -29,7 +29,7 @@ function TabToggle() {
           onClick={() => setTab(t)}
           className={`w-[4.2rem] rounded text-[0.87rem] font-medium transition-colors ${tab === t ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-800'}`}
         >
-          {t === 'live' ? 'Live' : 'Replay'}
+          {t === 'live' ? 'Run' : 'Replay'}
         </button>
       ))}
     </div>
@@ -79,10 +79,10 @@ function RunControls() {
         </select>
       </Field>
       <Field label="Mode">
-        <select data-testid="mode-select" className="ctl w-[5.6rem]" value={form.mode} onChange={(e) => setForm({ mode: e.target.value as 'mock' | 'live' })}>
-          <option value="mock">Mock</option>
+        <select data-testid="mode-select" className="ctl w-[9.5rem]" value={form.mode} onChange={(e) => setForm({ mode: e.target.value as 'mock' | 'live' })}>
+          <option value="mock">Mock (scripted)</option>
           <option value="live" disabled={!liveAvailable}>
-            {liveAvailable ? 'Live' : 'Live (no key)'}
+            {liveAvailable ? 'Live (Claude)' : 'Live (no key)'}
           </option>
         </select>
       </Field>
@@ -133,7 +133,7 @@ function RunControls() {
           <>
             <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-accent-500" />
             <span className="truncate">
-              Running {live.scenario}
+              {live.scenario ? `Running ${live.scenario}` : 'Chat open'}
               {live.serial ? ', serial' : ''}
             </span>
             <span className="font-mono text-ink-700">{elapsed.toFixed(1)} s</span>
