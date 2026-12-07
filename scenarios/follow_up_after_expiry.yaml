@@ -1,0 +1,17 @@
+name: follow_up_after_expiry
+description: A follow-up arrives after the thread's agent retired. A replacement is seeded from the board and answers it.
+people: [Bob]
+overrides: {KEEP_ALIVE_S: 5}
+messages:
+  - {id: m1, at: 0.0, from: Bob, text: '@agent what''s ETH trading at?', expect: {kind: NEW}}
+  - {id: m2, at: 10.0, from: Bob, text: 'and the same for SOL', expect: {kind: FOLLOW_UP, target: m1}}
+mock:
+  work:
+    m1: {steps: [2.0]}
+    m2: {steps: [2.0]}
+assertions:
+  - {type: agent_count, request: m2, count: 2}
+  - {type: depends_on, request: m2, target: m1}
+  - {type: reply_count, request: m1, count: 1}
+  - {type: reply_count, request: m2, count: 1}
+  - {type: reply_order, order: [m1, m2]}

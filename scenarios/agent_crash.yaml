@@ -1,0 +1,14 @@
+name: agent_crash
+description: The agent is killed mid-request. A replacement seeded from the board redoes the work and answers once.
+people: [Alice]
+messages:
+  - {id: m1, at: 0.0, from: Alice, text: '@agent summarize BTC funding rates for the last 30 days', expect: {kind: NEW}}
+kills: [{at: 4.0, request: m1, live_after: {event: tool_started, request: m1, nth: 1, delay: 1.0}}]
+mock:
+  work:
+    m1: {steps: [3.0, 3.0]}
+assertions:
+  - {type: restarts, request: m1, count: 1}
+  - {type: agent_count, request: m1, count: 2}
+  - {type: reply_count, request: m1, count: 1}
+  - {type: reply_kinds, request: m1, kinds: [answer]}

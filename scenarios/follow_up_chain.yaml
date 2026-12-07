@@ -1,0 +1,21 @@
+name: follow_up_chain
+description: ETH price, then the same for SOL, then AVAX. One agent keeps the thread; replies come in causal order.
+people: [Bob]
+messages:
+  - {id: m1, at: 0.0, from: Bob, text: '@agent what''s ETH trading at?', expect: {kind: NEW}}
+  - {id: m2, at: 1.0, from: Bob, text: 'same for SOL', expect: {kind: FOLLOW_UP, target: m1}}
+  - {id: m3, at: 1.5, from: Bob, text: 'and AVAX', expect: {kind: FOLLOW_UP, target: m2}}
+mock:
+  work:
+    m1: {steps: [2.0]}
+    m2: {steps: [2.0]}
+    m3: {steps: [2.0]}
+assertions:
+  - {type: reply_order, order: [m1, m2, m3]}
+  - {type: depends_on, request: m1, target: null}
+  - {type: depends_on, request: m2, target: m1}
+  - {type: depends_on, request: m3, target: m2}
+  - {type: agent_count, request: m3, count: 1}
+  - {type: start_order, order: [m1, m2, m3]}
+  - {type: request_count, count: 3}
+  - {type: reply_count, count: 3}

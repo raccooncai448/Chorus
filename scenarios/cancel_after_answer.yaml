@@ -1,0 +1,18 @@
+name: cancel_after_answer
+description: A cancel after the answer is honoured with an ack. A later would-be amendment (the oracle wrongly says AMEND) cannot touch the cancelled request.
+people: [Alice]
+messages:
+  - {id: m1, at: 0.0, from: Alice, text: '@agent what''s SOL trading at?', expect: {kind: NEW}}
+  - {id: m2, at: 4.0, from: Alice, reply_to: m1, text: 'never mind, scrap that', expect: {kind: CANCEL, target: m1}}
+  - {id: m3, at: 6.0, from: Alice, text: 'actually include ETH too', expect: {kind: CHATTER}}
+mock:
+  oracle_overrides:
+    m3: {kind: AMEND, target: m1}
+  work:
+    m1: {steps: [2.0]}
+assertions:
+  - {type: reply_kinds, request: m1, kinds: [answer, cancel_ack]}
+  - {type: status, request: m1, status: cancelled}
+  - {type: final_stamp, request: m1, message: m1}
+  - {type: no_reply_to, message: m3}
+  - {type: request_count, count: 1}

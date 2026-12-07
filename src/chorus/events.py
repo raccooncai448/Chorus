@@ -199,7 +199,7 @@ PAYLOADS: dict[str, type[_P]] = {
 EVENT_CLASSES: dict[str, type[_Envelope]] = {name: _ev(name, p) for name, p in PAYLOADS.items()}
 
 # The discriminated union, for parsing and for JSON Schema export.
-Event = Annotated[Union[tuple(EVENT_CLASSES.values())], Field(discriminator="type")]  # type: ignore[valid-type]
+Event = Annotated[Union[tuple(EVENT_CLASSES.values())], Field(discriminator="type")]  # type: ignore[valid-type]  # noqa: UP007
 _adapter: TypeAdapter[Any] = TypeAdapter(Event)
 
 

@@ -1,0 +1,14 @@
+name: third_party_amend
+description: Carol amends Alice's request by reply-to; Alice then contradicts Carol. The latest message wins, in one reply.
+people: [Alice, Carol]
+messages:
+  - {id: m1, at: 0.0, from: Alice, text: '@agent give me daily SOL funding rates for the last week', expect: {kind: NEW}}
+  - {id: m2, at: 2.0, from: Carol, reply_to: m1, text: 'make it hourly instead', expect: {kind: AMEND, target: m1}}
+  - {id: m3, at: 3.5, from: Alice, text: 'no, keep it daily', expect: {kind: AMEND, target: m1}}
+mock:
+  work:
+    m1: {steps: [3.0, 3.0], refold_steps: [2.0]}
+assertions:
+  - {type: final_stamp, request: m1, message: m3}
+  - {type: reply_count, request: m1, count: 1}
+  - {type: request_count, count: 1}

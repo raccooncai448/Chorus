@@ -1,0 +1,14 @@
+name: late_correction
+description: An amendment five seconds after the reply. The same agent posts a correction that replaces its answer.
+people: [Alice]
+messages:
+  - {id: m1, at: 0.0, from: Alice, text: '@agent daily ETH funding rates this week', expect: {kind: NEW}}
+  - {id: m2, at: 8.0, from: Alice, text: 'actually make that hourly', expect: {kind: AMEND, target: m1}}
+mock:
+  work:
+    m1: {steps: [3.0], refold_steps: [2.0]}
+assertions:
+  - {type: reply_kinds, request: m1, kinds: [answer, correction]}
+  - {type: final_stamp, request: m1, message: m2}
+  - {type: agent_count, request: m1, count: 1}
+  - {type: verdict_count, request: m1, verdict: stale, count: 0}

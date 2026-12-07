@@ -1,0 +1,19 @@
+name: amend_parent_midflight
+description: The parent is amended after its answer while its follow-up is in flight. The parent's correction is posted before the follow-up's answer.
+people: [Alice]
+messages:
+  - {id: m1, at: 0.0, from: Alice, text: '@agent BTC funding rates this week', expect: {kind: NEW}}
+  - {id: m2, at: 3.0, from: Alice, text: 'and the same for ETH', expect: {kind: FOLLOW_UP, target: m1}}
+  - {id: m3, at: 4.0, from: Alice, reply_to: m1, text: 'actually make it the last 30 days', expect: {kind: AMEND, target: m1}}
+mock:
+  work:
+    m1: {steps: [2.0], refold_steps: [1.5]}
+    m2: {steps: [4.0], refold_steps: [1.0]}
+assertions:
+  - {type: reply_order, order: [m1, m1, m2]}
+  - {type: reply_kinds, request: m1, kinds: [answer, correction]}
+  - {type: reply_kinds, request: m2, kinds: [answer]}
+  - {type: final_stamp, request: m1, message: m3}
+  - {type: final_stamp, request: m2, message: m3}
+  - {type: depends_on, request: m2, target: m1}
+  - {type: agent_count, request: m2, count: 1}

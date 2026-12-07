@@ -1,0 +1,18 @@
+name: ambiguous_default
+description: The classifier is unsure whether a message amends a request. The non-destructive default makes it a flagged follow-up and leaves the target alone.
+people: [Alice]
+messages:
+  - {id: m1, at: 0.0, from: Alice, text: '@agent BTC funding rates this week', expect: {kind: NEW}}
+  - {id: m2, at: 1.0, from: Alice, text: 'also ETH', expect: {kind: AMEND, target: m1, confidence: 0.3}}
+mock:
+  work:
+    m1: {steps: [4.0]}
+    m2: {steps: [2.0]}
+assertions:
+  - {type: request_count, count: 2}
+  - {type: flag, request: m2, low_confidence: true}
+  - {type: flag, request: m1, low_confidence: false}
+  - {type: depends_on, request: m2, target: m1}
+  - {type: final_stamp, request: m1, message: m1}
+  - {type: reply_kinds, request: m1, kinds: [answer]}
+  - {type: reply_kinds, request: m2, kinds: [answer]}

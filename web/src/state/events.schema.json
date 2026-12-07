@@ -1,0 +1,1775 @@
+{
+ "$defs": {
+  "AgentCrashed": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "agent_crashed",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/AgentCrashedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "AgentCrashed",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AgentCrashedP": {
+   "properties": {
+    "agent": {
+     "$ref": "#/$defs/AgentInfo"
+    },
+    "error": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "agent",
+    "error"
+   ],
+   "title": "AgentCrashedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AgentFolded": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "agent_folded",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/AgentFoldedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "AgentFolded",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AgentFoldedP": {
+   "properties": {
+    "agent": {
+     "$ref": "#/$defs/AgentInfo"
+    },
+    "request_id": {
+     "type": "string"
+    },
+    "from_version": {
+     "type": "integer"
+    },
+    "to_version": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "agent",
+    "request_id",
+    "from_version",
+    "to_version"
+   ],
+   "title": "AgentFoldedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AgentInfo": {
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "thread_id": {
+     "type": "string"
+    },
+    "live": {
+     "type": "boolean"
+    },
+    "phase": {
+     "enum": [
+      "queued",
+      "thinking",
+      "tool",
+      "submitting",
+      "idle",
+      "retired",
+      "crashed"
+     ],
+     "type": "string"
+    },
+    "current_request": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "current_tool": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "applied": {
+     "additionalProperties": {
+      "type": "integer"
+     },
+     "type": "object"
+    },
+    "steps": {
+     "type": "integer"
+    },
+    "input_tokens": {
+     "type": "integer"
+    },
+    "idle_since_t": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "id",
+    "chat_id",
+    "thread_id",
+    "live",
+    "phase",
+    "current_request",
+    "current_tool",
+    "applied",
+    "steps",
+    "input_tokens",
+    "idle_since_t"
+   ],
+   "title": "AgentInfo",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AgentPhase": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "agent_phase",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/AgentPhaseP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "AgentPhase",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AgentPhaseP": {
+   "properties": {
+    "agent": {
+     "$ref": "#/$defs/AgentInfo"
+    }
+   },
+   "required": [
+    "agent"
+   ],
+   "title": "AgentPhaseP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AgentRetired": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "agent_retired",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/AgentRetiredP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "AgentRetired",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AgentRetiredP": {
+   "properties": {
+    "agent": {
+     "$ref": "#/$defs/AgentInfo"
+    },
+    "reason": {
+     "enum": [
+      "idle",
+      "context"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "agent",
+    "reason"
+   ],
+   "title": "AgentRetiredP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AgentSpawned": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "agent_spawned",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/AgentSpawnedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "AgentSpawned",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AgentSpawnedP": {
+   "properties": {
+    "agent": {
+     "$ref": "#/$defs/AgentInfo"
+    },
+    "seeded": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "agent",
+    "seeded"
+   ],
+   "title": "AgentSpawnedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AgentWoken": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "agent_woken",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/AgentWokenP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "AgentWoken",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AgentWokenP": {
+   "properties": {
+    "agent_id": {
+     "type": "string"
+    },
+    "request_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "agent_id",
+    "request_id"
+   ],
+   "title": "AgentWokenP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AnswerDrafted": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "answer_drafted",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/AnswerDraftedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "AnswerDrafted",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AnswerDraftedP": {
+   "properties": {
+    "agent_id": {
+     "type": "string"
+    },
+    "request_id": {
+     "type": "string"
+    },
+    "stamp": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "agent_id",
+    "request_id",
+    "stamp"
+   ],
+   "title": "AnswerDraftedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AnswerSubmitted": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "answer_submitted",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/AnswerSubmittedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "AnswerSubmitted",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "AnswerSubmittedP": {
+   "properties": {
+    "agent_id": {
+     "type": "string"
+    },
+    "request_id": {
+     "type": "string"
+    },
+    "stamp": {
+     "type": "integer"
+    },
+    "barrier": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "agent_id",
+    "request_id",
+    "stamp",
+    "barrier"
+   ],
+   "title": "AnswerSubmittedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "GateVerdict": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "gate_verdict",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/GateVerdictP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "GateVerdict",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "GateVerdictP": {
+   "properties": {
+    "request_id": {
+     "type": "string"
+    },
+    "stamp": {
+     "type": "integer"
+    },
+    "version": {
+     "type": "integer"
+    },
+    "verdict": {
+     "enum": [
+      "ok",
+      "stale",
+      "duplicate",
+      "dep_unsettled",
+      "dropped"
+     ],
+     "type": "string"
+    },
+    "dep": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "request_id",
+    "stamp",
+    "version",
+    "verdict",
+    "dep"
+   ],
+   "title": "GateVerdictP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "Message": {
+   "properties": {
+    "chat_id": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "sender": {
+     "type": "string"
+    },
+    "is_agent": {
+     "type": "boolean"
+    },
+    "text": {
+     "type": "string"
+    },
+    "reply_to": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "mentions_agent": {
+     "type": "boolean"
+    },
+    "request_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "version": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "reply_kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "answer",
+        "correction",
+        "cancel_ack",
+        "failure"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "t": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "chat_id",
+    "seq",
+    "sender",
+    "is_agent",
+    "text",
+    "reply_to",
+    "mentions_agent",
+    "request_id",
+    "version",
+    "reply_kind",
+    "t"
+   ],
+   "title": "Message",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "MessageClassified": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "message_classified",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/MessageClassifiedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "MessageClassified",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "MessageClassifiedP": {
+   "properties": {
+    "seq": {
+     "type": "integer"
+    },
+    "kind": {
+     "enum": [
+      "NEW",
+      "AMEND",
+      "FOLLOW_UP",
+      "CANCEL",
+      "CHATTER"
+     ],
+     "type": "string"
+    },
+    "target": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "method": {
+     "enum": [
+      "rule",
+      "model",
+      "oracle",
+      "heuristic",
+      "default"
+     ],
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    },
+    "latency_ms": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "seq",
+    "kind",
+    "target",
+    "confidence",
+    "method",
+    "reason",
+    "latency_ms"
+   ],
+   "title": "MessageClassifiedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "MessageLogged": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "message_logged",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/MessageLoggedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "MessageLogged",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "MessageLoggedP": {
+   "properties": {
+    "message": {
+     "$ref": "#/$defs/Message"
+    }
+   },
+   "required": [
+    "message"
+   ],
+   "title": "MessageLoggedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "ReplyPosted": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "reply_posted",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/ReplyPostedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "ReplyPosted",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "ReplyPostedP": {
+   "properties": {
+    "message": {
+     "$ref": "#/$defs/Message"
+    },
+    "request": {
+     "$ref": "#/$defs/Request"
+    },
+    "kind": {
+     "enum": [
+      "answer",
+      "correction",
+      "cancel_ack",
+      "failure"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "message",
+    "request",
+    "kind"
+   ],
+   "title": "ReplyPostedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "Request": {
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "label": {
+     "type": "string"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "thread_id": {
+     "type": "string"
+    },
+    "depends_on": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "origin_seq": {
+     "type": "integer"
+    },
+    "requester": {
+     "type": "string"
+    },
+    "turns": {
+     "items": {
+      "$ref": "#/$defs/Turn"
+     },
+     "type": "array"
+    },
+    "version": {
+     "type": "integer"
+    },
+    "emitted": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_reply_seq": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "status": {
+     "enum": [
+      "active",
+      "cancelled",
+      "failed"
+     ],
+     "type": "string"
+    },
+    "phase": {
+     "enum": [
+      "queued",
+      "working",
+      "correcting",
+      "answered",
+      "cancelled",
+      "failed"
+     ],
+     "type": "string"
+    },
+    "settled": {
+     "type": "boolean"
+    },
+    "low_confidence": {
+     "type": "boolean"
+    },
+    "default_reading": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "restarts": {
+     "type": "integer"
+    },
+    "created_t": {
+     "type": "number"
+    },
+    "started_t": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "updated_t": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "id",
+    "label",
+    "chat_id",
+    "thread_id",
+    "depends_on",
+    "origin_seq",
+    "requester",
+    "turns",
+    "version",
+    "emitted",
+    "last_reply_seq",
+    "status",
+    "phase",
+    "settled",
+    "low_confidence",
+    "default_reading",
+    "restarts",
+    "created_t",
+    "started_t",
+    "updated_t"
+   ],
+   "title": "Request",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RequestAmended": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "request_amended",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/RequestAmendedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "RequestAmended",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RequestAmendedP": {
+   "properties": {
+    "request": {
+     "$ref": "#/$defs/Request"
+    },
+    "by": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "cause": {
+     "enum": [
+      "message",
+      "dependency"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "request",
+    "by",
+    "seq",
+    "cause"
+   ],
+   "title": "RequestAmendedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RequestCancelled": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "request_cancelled",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/RequestCancelledP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "RequestCancelled",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RequestCancelledP": {
+   "properties": {
+    "request": {
+     "$ref": "#/$defs/Request"
+    },
+    "by": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "request",
+    "by",
+    "seq"
+   ],
+   "title": "RequestCancelledP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RequestCreated": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "request_created",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/RequestCreatedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "RequestCreated",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RequestCreatedP": {
+   "properties": {
+    "request": {
+     "$ref": "#/$defs/Request"
+    }
+   },
+   "required": [
+    "request"
+   ],
+   "title": "RequestCreatedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RequestFailed": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "request_failed",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/RequestFailedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "RequestFailed",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RequestFailedP": {
+   "properties": {
+    "request": {
+     "$ref": "#/$defs/Request"
+    },
+    "reason": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "request",
+    "reason"
+   ],
+   "title": "RequestFailedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RequestRestarted": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "request_restarted",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/RequestRestartedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "RequestRestarted",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RequestRestartedP": {
+   "properties": {
+    "request": {
+     "$ref": "#/$defs/Request"
+    },
+    "agent_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "request",
+    "agent_id"
+   ],
+   "title": "RequestRestartedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RequestStarted": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "request_started",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/RequestStartedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "RequestStarted",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RequestStartedP": {
+   "properties": {
+    "request": {
+     "$ref": "#/$defs/Request"
+    },
+    "agent_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "request",
+    "agent_id"
+   ],
+   "title": "RequestStartedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RunFinished": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "run_finished",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/RunFinishedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "RunFinished",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RunFinishedP": {
+   "properties": {
+    "reason": {
+     "enum": [
+      "quiescent",
+      "time_cap"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "reason"
+   ],
+   "title": "RunFinishedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RunStarted": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "run_started",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/RunStartedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "RunStarted",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "RunStartedP": {
+   "properties": {
+    "scenario": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "mode": {
+     "type": "string"
+    },
+    "seed": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "config": {
+     "additionalProperties": true,
+     "type": "object"
+    }
+   },
+   "required": [
+    "scenario",
+    "mode",
+    "seed",
+    "config"
+   ],
+   "title": "RunStartedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "ToolFinished": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "tool_finished",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/ToolFinishedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "ToolFinished",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "ToolFinishedP": {
+   "properties": {
+    "agent_id": {
+     "type": "string"
+    },
+    "request_id": {
+     "type": "string"
+    },
+    "tool": {
+     "type": "string"
+    },
+    "ms": {
+     "type": "number"
+    },
+    "ok": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "agent_id",
+    "request_id",
+    "tool",
+    "ms",
+    "ok"
+   ],
+   "title": "ToolFinishedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "ToolStarted": {
+   "properties": {
+    "eid": {
+     "type": "integer"
+    },
+    "chat_id": {
+     "type": "string"
+    },
+    "t": {
+     "type": "number"
+    },
+    "ts": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "type": {
+     "const": "tool_started",
+     "type": "string"
+    },
+    "payload": {
+     "$ref": "#/$defs/ToolStartedP"
+    }
+   },
+   "required": [
+    "eid",
+    "chat_id",
+    "t",
+    "ts",
+    "actor",
+    "type",
+    "payload"
+   ],
+   "title": "ToolStarted",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "ToolStartedP": {
+   "properties": {
+    "agent_id": {
+     "type": "string"
+    },
+    "request_id": {
+     "type": "string"
+    },
+    "tool": {
+     "type": "string"
+    },
+    "args": {
+     "additionalProperties": true,
+     "type": "object"
+    }
+   },
+   "required": [
+    "agent_id",
+    "request_id",
+    "tool",
+    "args"
+   ],
+   "title": "ToolStartedP",
+   "type": "object",
+   "additionalProperties": false
+  },
+  "Turn": {
+   "properties": {
+    "seq": {
+     "type": "integer"
+    },
+    "sender": {
+     "type": "string"
+    },
+    "text": {
+     "type": "string"
+    },
+    "kind": {
+     "enum": [
+      "create",
+      "amend",
+      "dep_changed"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "seq",
+    "sender",
+    "text",
+    "kind"
+   ],
+   "title": "Turn",
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ "oneOf": [
+  {
+   "$ref": "#/$defs/RunStarted"
+  },
+  {
+   "$ref": "#/$defs/RunFinished"
+  },
+  {
+   "$ref": "#/$defs/MessageLogged"
+  },
+  {
+   "$ref": "#/$defs/MessageClassified"
+  },
+  {
+   "$ref": "#/$defs/RequestCreated"
+  },
+  {
+   "$ref": "#/$defs/RequestAmended"
+  },
+  {
+   "$ref": "#/$defs/RequestStarted"
+  },
+  {
+   "$ref": "#/$defs/RequestRestarted"
+  },
+  {
+   "$ref": "#/$defs/RequestCancelled"
+  },
+  {
+   "$ref": "#/$defs/RequestFailed"
+  },
+  {
+   "$ref": "#/$defs/AgentSpawned"
+  },
+  {
+   "$ref": "#/$defs/AgentWoken"
+  },
+  {
+   "$ref": "#/$defs/AgentPhase"
+  },
+  {
+   "$ref": "#/$defs/AgentFolded"
+  },
+  {
+   "$ref": "#/$defs/AgentRetired"
+  },
+  {
+   "$ref": "#/$defs/AgentCrashed"
+  },
+  {
+   "$ref": "#/$defs/ToolStarted"
+  },
+  {
+   "$ref": "#/$defs/ToolFinished"
+  },
+  {
+   "$ref": "#/$defs/AnswerDrafted"
+  },
+  {
+   "$ref": "#/$defs/AnswerSubmitted"
+  },
+  {
+   "$ref": "#/$defs/GateVerdict"
+  },
+  {
+   "$ref": "#/$defs/ReplyPosted"
+  }
+ ],
+ "title": "ChorusEvent"
+}

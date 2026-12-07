@@ -1,0 +1,107 @@
+name: overload
+description: Thirty requests against four work slots. The backlog is worked in arrival order and never more than four at once.
+people:
+- Alice
+- Bob
+- Carol
+- Dave
+overrides:
+  MAX_ACTIVE_THREADS_PER_CHAT: 4
+messages:
+  - {id: o1, at: 0.0, from: Alice, text: '@agent what''s BTC trading at?', expect: {kind: NEW}}
+  - {id: o2, at: 0.1, from: Bob, text: '@agent ETH funding rates this week', expect: {kind: NEW}}
+  - {id: o3, at: 0.2, from: Carol, text: '@agent open interest on SOL?', expect: {kind: NEW}}
+  - {id: o4, at: 0.3, from: Dave, text: '@agent what''s AVAX trading at?', expect: {kind: NEW}}
+  - {id: o5, at: 0.4, from: Alice, text: '@agent DOGE funding rates this week', expect: {kind: NEW}}
+  - {id: o6, at: 0.5, from: Bob, text: '@agent open interest on BTC?', expect: {kind: NEW}}
+  - {id: o7, at: 0.6, from: Carol, text: '@agent what''s ETH trading at?', expect: {kind: NEW}}
+  - {id: o8, at: 0.7, from: Dave, text: '@agent SOL funding rates this week', expect: {kind: NEW}}
+  - {id: o9, at: 0.8, from: Alice, text: '@agent open interest on AVAX?', expect: {kind: NEW}}
+  - {id: o10, at: 0.9, from: Bob, text: '@agent what''s DOGE trading at?', expect: {kind: NEW}}
+  - {id: o11, at: 1.0, from: Carol, text: '@agent BTC funding rates this week', expect: {kind: NEW}}
+  - {id: o12, at: 1.1, from: Dave, text: '@agent open interest on ETH?', expect: {kind: NEW}}
+  - {id: o13, at: 1.2, from: Alice, text: '@agent what''s SOL trading at?', expect: {kind: NEW}}
+  - {id: o14, at: 1.3, from: Bob, text: '@agent AVAX funding rates this week', expect: {kind: NEW}}
+  - {id: o15, at: 1.4, from: Carol, text: '@agent open interest on DOGE?', expect: {kind: NEW}}
+  - {id: o16, at: 1.5, from: Dave, text: '@agent what''s BTC trading at?', expect: {kind: NEW}}
+  - {id: o17, at: 1.6, from: Alice, text: '@agent ETH funding rates this week', expect: {kind: NEW}}
+  - {id: o18, at: 1.7, from: Bob, text: '@agent open interest on SOL?', expect: {kind: NEW}}
+  - {id: o19, at: 1.8, from: Carol, text: '@agent what''s AVAX trading at?', expect: {kind: NEW}}
+  - {id: o20, at: 1.9, from: Dave, text: '@agent DOGE funding rates this week', expect: {kind: NEW}}
+  - {id: o21, at: 2.0, from: Alice, text: '@agent open interest on BTC?', expect: {kind: NEW}}
+  - {id: o22, at: 2.1, from: Bob, text: '@agent what''s ETH trading at?', expect: {kind: NEW}}
+  - {id: o23, at: 2.2, from: Carol, text: '@agent SOL funding rates this week', expect: {kind: NEW}}
+  - {id: o24, at: 2.3, from: Dave, text: '@agent open interest on AVAX?', expect: {kind: NEW}}
+  - {id: o25, at: 2.4, from: Alice, text: '@agent what''s DOGE trading at?', expect: {kind: NEW}}
+  - {id: o26, at: 2.5, from: Bob, text: '@agent BTC funding rates this week', expect: {kind: NEW}}
+  - {id: o27, at: 2.6, from: Carol, text: '@agent open interest on ETH?', expect: {kind: NEW}}
+  - {id: o28, at: 2.7, from: Dave, text: '@agent what''s SOL trading at?', expect: {kind: NEW}}
+  - {id: o29, at: 2.8, from: Alice, text: '@agent AVAX funding rates this week', expect: {kind: NEW}}
+  - {id: o30, at: 2.9, from: Bob, text: '@agent open interest on DOGE?', expect: {kind: NEW}}
+mock:
+  work:
+    o1:
+      steps: &id001 [2.0]
+    o2:
+      steps: &id002 [1.0]
+    o3:
+      steps: &id003 [3.0]
+    o4:
+      steps: &id004 [1.5]
+    o5:
+      steps: *id001
+    o6:
+      steps: *id002
+    o7:
+      steps: *id003
+    o8:
+      steps: *id004
+    o9:
+      steps: *id001
+    o10:
+      steps: *id002
+    o11:
+      steps: *id003
+    o12:
+      steps: *id004
+    o13:
+      steps: *id001
+    o14:
+      steps: *id002
+    o15:
+      steps: *id003
+    o16:
+      steps: *id004
+    o17:
+      steps: *id001
+    o18:
+      steps: *id002
+    o19:
+      steps: *id003
+    o20:
+      steps: *id004
+    o21:
+      steps: *id001
+    o22:
+      steps: *id002
+    o23:
+      steps: *id003
+    o24:
+      steps: *id004
+    o25:
+      steps: *id001
+    o26:
+      steps: *id002
+    o27:
+      steps: *id003
+    o28:
+      steps: *id004
+    o29:
+      steps: *id001
+    o30:
+      steps: *id002
+assertions:
+  - {type: max_working, max: 4}
+  - {type: request_count, count: 30}
+  - {type: reply_count, count: 30}
+  - {type: start_order, order: [o1, o2, o3, o4, o5, o6, o7, o8, o9, o10, o11, o12, o13, o14, o15, o16, o17, o18, o19, o20, o21, o22, o23, o24, o25, o26, o27, o28, o29, o30]}

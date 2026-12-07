@@ -1,0 +1,16 @@
+name: deadline
+description: A scripted step runs past the request deadline. The request fails loudly with a failure reply; another request is unaffected.
+people: [Alice, Bob]
+overrides: {REQUEST_DEADLINE_S: 5}
+messages:
+  - {id: m1, at: 0.0, from: Alice, text: '@agent hourly funding for every asset over the last 90 days', expect: {kind: NEW}}
+  - {id: m2, at: 1.0, from: Bob, text: '@agent what''s ETH trading at?', expect: {kind: NEW}}
+expect_failures: [m1]
+mock:
+  work:
+    m1: {steps: [20.0]}
+    m2: {steps: [2.0]}
+assertions:
+  - {type: status, request: m1, status: failed}
+  - {type: reply_kinds, request: m1, kinds: [failure]}
+  - {type: reply_kinds, request: m2, kinds: [answer]}

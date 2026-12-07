@@ -1,0 +1,57 @@
+name: chatter_heavy
+description: Thirty messages, four of them requests. Banter creates nothing and gets no reply.
+people:
+- Alice
+- Bob
+- Carol
+- Dave
+messages:
+  - {id: c1, at: 0.0, from: Bob, text: 'anyone watching the open today?', expect: {kind: CHATTER}}
+  - {id: c2, at: 0.7, from: Alice, text: lol not me, expect: {kind: CHATTER}}
+  - {id: c3, at: 1.4, from: Dave, text: funding looks spicy, expect: {kind: CHATTER}}
+  - {id: c4, at: 2.1, from: Alice, text: '@agent what''s BTC trading at?', expect: {kind: NEW}}
+  - {id: c5, at: 2.8, from: Bob, text: BTC to the moon obviously, expect: {kind: CHATTER}}
+  - {id: c6, at: 3.5, from: Alice, text: who's long SOL here, expect: {kind: CHATTER}}
+  - {id: c7, at: 4.2, from: Dave, text: my app keeps logging me out, expect: {kind: CHATTER}}
+  - {id: c8, at: 4.9, from: Carol, text: classic, expect: {kind: CHATTER}}
+  - {id: c9, at: 5.6, from: Bob, text: did you see that wick, expect: {kind: CHATTER}}
+  - {id: c10, at: 6.3, from: Bob, text: '@agent SOL funding rates this week', expect: {kind: NEW}}
+  - {id: c11, at: 7.0, from: Dave, text: i'm just here for the memes, expect: {kind: CHATTER}}
+  - {id: c12, at: 7.7, from: Carol, text: ETH gas is fine for once, expect: {kind: CHATTER}}
+  - {id: c13, at: 8.4, from: Bob, text: 'lunch?', expect: {kind: CHATTER}}
+  - {id: c14, at: 9.1, from: Alice, text: brb, expect: {kind: CHATTER}}
+  - {id: c15, at: 9.8, from: Dave, text: 'DOGE is not a real asset, discuss', expect: {kind: CHATTER}}
+  - {id: c16, at: 10.5, from: Carol, text: it is to me, expect: {kind: CHATTER}}
+  - {id: c17, at: 11.2, from: Carol, text: '@agent what''s the open interest on ETH?', expect: {kind: NEW}}
+  - {id: c18, at: 11.9, from: Alice, text: the weekend pump is a myth, expect: {kind: CHATTER}}
+  - {id: c19, at: 12.6, from: Dave, text: 'source: trust me', expect: {kind: CHATTER}}
+  - {id: c20, at: 13.3, from: Carol, text: ok back, expect: {kind: CHATTER}}
+  - {id: c21, at: 14.0, from: Bob, text: that candle was rude, expect: {kind: CHATTER}}
+  - {id: c22, at: 14.7, from: Alice, text: volume is dead, expect: {kind: CHATTER}}
+  - {id: c23, at: 15.4, from: Dave, text: someone wake me at 70k, expect: {kind: CHATTER}}
+  - {id: c24, at: 16.1, from: Carol, text: AVAX quietly doing things, expect: {kind: CHATTER}}
+  - {id: c25, at: 16.8, from: Dave, text: '@agent AVAX price?', expect: {kind: NEW}}
+  - {id: c26, at: 17.5, from: Alice, text: nobody asked, expect: {kind: CHATTER}}
+  - {id: c27, at: 18.2, from: Dave, text: harsh, expect: {kind: CHATTER}}
+  - {id: c28, at: 18.9, from: Carol, text: i asked, expect: {kind: CHATTER}}
+  - {id: c29, at: 19.6, from: Bob, text: fair, expect: {kind: CHATTER}}
+  - {id: c30, at: 20.3, from: Alice, text: calling it a day, expect: {kind: CHATTER}}
+mock:
+  work:
+    c4:
+      steps: [2.0]
+    c10:
+      steps: [3.0]
+    c17:
+      steps: [2.5]
+    c25:
+      steps: [1.5]
+assertions:
+  - {type: request_count, count: 4}
+  - {type: reply_count, count: 4}
+  - {type: reply_kinds, request: c4, kinds: [answer]}
+  - {type: reply_kinds, request: c10, kinds: [answer]}
+  - {type: reply_kinds, request: c17, kinds: [answer]}
+  - {type: reply_kinds, request: c25, kinds: [answer]}
+  - {type: no_reply_to, message: c1}
+  - {type: no_reply_to, message: c30}

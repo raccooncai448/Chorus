@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     TOOL_LATENCY_SCALE: float = 1.0
     DB_PATH: str = "data/chorus.db"
 
-    def with_overrides(self, overrides: dict[str, Any] | None) -> "Settings":
+    def with_overrides(self, overrides: dict[str, Any] | None) -> Settings:
         if not overrides:
             return self
         unknown = [k for k in overrides if k not in type(self).model_fields]

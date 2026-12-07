@@ -1,0 +1,49 @@
+name: worked_example
+description: A slow request, a fast one, chatter, a follow-up, a fold-in, a stale answer refused, a late correction.
+people: [Alice, Bob, Carol]
+overrides: {KEEP_ALIVE_S: 60}            # config overrides, all modes
+live:                                     # extra settings for live runs
+  router: live                            # live (default) or oracle
+  overrides: {TOOL_LATENCY_SCALE: 2.0, SUBMIT_DELAY_S: 1.5}
+messages:
+  - {id: m1, at: 0.0, from: Alice, text: '@agent summarize this week''s BTC funding rates', expect: {kind: NEW}}
+  - {id: m2, at: 1.0, from: Bob, text: '@agent what''s ETH trading at?', expect: {kind: NEW}}
+  - {id: m3, at: 2.0, from: Carol, text: 'lol bob just open the app', expect: {kind: CHATTER}}
+  - id: m4
+    at: 4.0
+    live_after: {event: tool_started, request: m1, nth: 1, delay: 0.5}
+    from: Alice
+    text: 'actually make it the last 30 days'
+    expect: {kind: AMEND, target: m1}
+  - {id: m5, at: 5.0, from: Bob, text: 'and the same for SOL', expect: {kind: FOLLOW_UP, target: m2}}
+  - id: m6
+    at: 14.0
+    live_after: {event: answer_drafted, request: m1, nth: 1, delay: 0.0}
+    from: Carol
+    reply_to: m1
+    text: 'include ETH too'
+    expect: {kind: AMEND, target: m1}
+  - id: m7
+    at: 25.0
+    live_after: {event: reply_posted, request: m1, nth: 1, delay: 4.0}
+    from: Alice
+    text: 'wait, hourly averages not daily'
+    expect: {kind: AMEND, target: m1}
+kills: []                                 # e.g. [{at: 3.0, request: m1}] kills the live agent of m1's thread
+expect_failures: []                       # creating-message ids of requests allowed to fail (I11)
+mock:
+  router_latency: 0.0
+  router_latency_by_message: {m6: 0.2}
+  work:
+    m1: {steps: [4.6, 4.6], refold_steps: [4.9]}
+    m2: {steps: [2.0]}
+    m5: {steps: [2.0]}
+assertions:
+  - {type: reply_order, order: [m2, m5, m1, m1]}
+  - {type: verdict_count, request: m1, verdict: stale, count: 1}
+  - {type: reply_kinds, request: m1, kinds: [answer, correction]}
+  - {type: final_stamp, request: m1, message: m7}
+  - {type: depends_on, request: m5, target: m2}
+  - {type: agent_count, request: m5, count: 1}
+  - {type: no_reply_to, message: m3}
+  - {type: request_count, count: 3}
