@@ -32,7 +32,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from chorus.ingest import ASSISTANT_NAME, BadMessage
+from chorus.ingest import ASSISTANT_NAME, BadMessage, mentions_assistant
 from chorus.state import ChatState, Message
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -70,11 +70,19 @@ LEADING_NAME_RE = re.compile(
     r"^\s*(?:(?:hey|hi|yo|ok|thanks)[\s,]+)?(" + "|".join(NAMES) + r")(?=[\s,:])", re.IGNORECASE
 )
 
+# A co-worker announcing work for the assistant instead of doing it ("will ask chorus for vol").
+PROMISE_RE = re.compile(
+    r"\b(?:i'?ll|i will|will|gonna|going to|let me|lemme|about to)\b[^.?!]{0,60}\bchorus\b"
+    r"|\b(?:ask|asking|ping|pinging|check with|work with|get)\s+chorus\b",
+    re.IGNORECASE,
+)
+
 LEVEL_NOTES = {
     "low": (
         "The desk is heads-down. People hardly talk: someone writes only when a message @mentions "
         "them by name or replies directly to one of their messages, and then only that person answers, "
-        "in one short line. No idle chatter, no new topics, no asks of their own."
+        "in one short line. No idle chatter, no new topics, and no asks of their own unless a person has just "
+        "given them something to do (see Assigned work)."
     ),
     "high": (
         "A busy desk channel. Everyone is working on their own things and talking about it: they ask "
@@ -119,6 +127,20 @@ answer everything. When the turn says a co-worker must answer, they answer.
     + LEVEL_NOTES["high"]
     + """
 
+# Assigned work
+
+When a person asks a co-worker to do something ("@Alice can you analyze this further, work with \
+Chorus", "Bob please look into NVDA", "go ahead"), the co-worker DOES it in that very message, at \
+every activity level. They never just announce it ("on it", "will ask chorus", "going ahead now") \
+and stop: nothing else will prompt them, so an announcement means the work never happens. If the \
+work needs market data or analysis, their message IS the concrete request to the assistant, written \
+with @Chorus and specific enough to act on ("@Chorus for MSFT and GOOGL over the last 90 days, give \
+me annualised vol and max drawdown and say which is riskier"), posted as a reply in the same thread \
+so Chorus has the context. A two-word lead-in is fine ("on it. @Chorus ..."). When Chorus then \
+answers that request, the co-worker reads the answer and reports back to the person who assigned \
+the work in one or two short lines with their own take (addressing them with @Name), or asks \
+@Chorus one further question if the answer is not enough yet; after reporting back they are done.
+
 # How they write
 
 - Short and Slack-like: one line, usually under 20 words, one thought or one ask per message. \
@@ -156,6 +178,7 @@ class Plan:
     must_speak: bool = False
     trigger_seq: int | None = None
     attempts: int = 0
+    follow_through: bool = False  # the speaker promised to ask Chorus and has not: make them do it
 
     @property
     def announced(self) -> bool:
@@ -294,7 +317,14 @@ def render_turn(state: ChatState, plan: Plan, level: str, now: float) -> str:
     if plan.kind == "addressed":
         name = plan.speakers[0]
         what = f"Message {plan.trigger_seq} is addressed to {name}. Only {name} may speak now."
-        if plan.must_speak:
+        if plan.follow_through:
+            what = (
+                f"In message {plan.trigger_seq} {name} said they would take something to Chorus but did not "
+                f"actually ask. Only {name} may speak now, and {name} must now write the concrete request "
+                f"itself: a message that starts with @Chorus and says exactly what to do, as a reply to "
+                f"message {plan.trigger_seq} (reply_to {plan.trigger_seq})."
+            )
+        elif plan.must_speak:
             what += f" {name} must answer it (action speak), briefly."
         else:
             what += f" {name} answers if there is something to say; pass if the exchange is finished."
@@ -358,6 +388,7 @@ class CoworkerSim:
         self._cursor = 0
         self._next_idle: float | None = None
         self._unsubscribe: Any = None
+        self._no_follow: set[int] = set()  # seqs posted by a follow-through: never chased again
         self._typing: set[str] = set()  # personas the clients currently show as typing
         self._current: Plan | None = None  # the plan being worked on (popped from the queue)
         self._scan_due = False
@@ -462,6 +493,16 @@ class CoworkerSim:
                 self._plans.append(plan)
                 if plan.announced and plan.speakers[0] not in self._typing:
                     self._typing_frame(plan.speakers[0], True)
+            if (
+                is_coworker(m.sender)
+                and seq not in self._no_follow
+                and PROMISE_RE.search(m.text)
+                and not mentions_assistant(m.text)
+            ):
+                # Safety net: "on it, will ask chorus" with no actual ask. Make them ask, once.
+                self._plans.append(Plan("addressed", (m.sender,), must_speak=True, trigger_seq=seq, follow_through=True))
+                if m.sender not in self._typing:
+                    self._typing_frame(m.sender, True)
         self._cursor = state.next_seq - 1
 
     def _idle_delay(self) -> float | None:
@@ -550,13 +591,17 @@ class CoworkerSim:
         if self._stopped() or messages_since_person(self.rt.state) >= BUDGET or not self._valid(plan):
             return
         reply_to = line.reply_to if line.reply_to in self.rt.state.messages else None
+        if plan.follow_through and reply_to is None:
+            reply_to = plan.trigger_seq
         try:
-            self.rt.engine.post_message(
+            posted = self.rt.engine.post_message(
                 self.rt.chat_id, line.sender, line.text, reply_to, line.broadcast and reply_to is not None
             )
         except (BadMessage, KeyError):  # the chat was closed under us, or the message is unusable
             log.warning("a co-worker message for %s was not accepted", self.rt.chat_id)
             return
+        if plan.follow_through:
+            self._no_follow.add(posted.seq)
         # The message itself ends the typing line on the clients; the off frame is for safety.
         # If a newer message already has this persona due to speak again, they keep typing.
         self._current = None
