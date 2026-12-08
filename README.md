@@ -6,11 +6,9 @@ passes through a single gate that keeps the chat's answers ordered and refuses a
 against an out-of-date version of its request. A request can be amended, extended or cancelled
 while it is being worked on, and the chat sees one answer that reflects the change.
 
-<!-- TODO before publishing: replace LOOM_ID (twice) and EXCALIDRAW_URL below. -->
+**[Demo video (Loom)](https://www.loom.com/share/c677fcd9fff5441fa3d212c5abd9793d)** · **[System design diagram (Excalidraw)](https://excalidraw.com/#json=ZbJJjHwTA5yZcYaD95twu,Xgjqvx-wP4wat3CjD_bkmQ)** · **[Design writeup](WRITEUP.md)**
 
-**[Demo video (Loom)](https://www.loom.com/share/LOOM_ID)** · **[System design diagram (Excalidraw)](EXCALIDRAW_URL)** · **[Design writeup](WRITEUP.md)**
-
-[![Watch the demo on Loom](https://cdn.loom.com/sessions/thumbnails/LOOM_ID-with-play.gif)](https://www.loom.com/share/LOOM_ID)
+[![Watch the demo on Loom](https://cdn.loom.com/sessions/thumbnails/c677fcd9fff5441fa3d212c5abd9793d-3dcb99622a01c539.gif)](https://www.loom.com/share/c677fcd9fff5441fa3d212c5abd9793d)
 
 ![50 requests sent in one second: one lane per agent, all working at once](docs/images/lanes-parallel.png)
 *50 requests sent within a second. One lane per agent: grey is waiting to be routed, blue is thinking, amber is running a tool, the green dot is the answer being posted.*
