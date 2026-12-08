@@ -8,10 +8,9 @@ UV ?= uv run
 
 .PHONY: quick setup test lint pytest web-test e2e fuzz sim types dev demo record eval-router
 
-setup:  ## uv sync; npm ci in web/; install the Playwright browser
+setup:  ## install Python and web dependencies
 	uv sync
 	cd web && npm ci
-	cd web && npx playwright install chromium
 
 quick:  ## core tests only, a few seconds: unit tests and every scenario in the simulator
 	$(UV) pytest -q tests/unit tests/sim/test_scenarios.py
@@ -29,6 +28,7 @@ web-test:
 	cd web && npm test
 
 e2e:  ## build the web app, start the server in mock mode on a free port, run the Playwright smoke test
+	cd web && npx playwright install chromium
 	cd web && npm run build
 	@set -e; mkdir -p data; log=data/e2e-server.log; \
 	port=$${E2E_PORT:-$$($(UV) python -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')}; \
