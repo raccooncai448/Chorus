@@ -5,7 +5,7 @@
 
 The lifespan owns the Engine: it starts from a fresh database unless `recover` is set, probes
 the model API when a key is present. Environment (set by `chorus serve`): CHORUS_RECOVER,
-CHORUS_STATIC, CHORUS_DB, CHORUS_MOCK, CHORUS_TRACES.
+CHORUS_STATIC, CHORUS_DB, CHORUS_MOCK.
 """
 from __future__ import annotations
 

@@ -6,6 +6,8 @@ import { chatThreads } from '../state/reducer';
 import { Avatar } from './bits';
 import { AGENT_STATE_LABEL, agentCards, agentSummary, fmtDuration, toolRows, type ActivityRow, type AgentCard, type AgentState, type ToolRow } from './logic';
 import { useUser } from './store';
+// lanes: remove this import, the lines marked `// lanes` below, and web/src/user/lanes/ to drop the feature
+import { LANES_ENABLED, lanesPanelWidth, LanesTabs, LanesView, useLanesTab } from './lanes';
 
 /** Re-render on a timer while something is in flight, so elapsed times move. */
 function useClock(running: boolean): number {
@@ -189,6 +191,8 @@ export default function ActivityPanel() {
   const toolbox = useUser((s) => s.toolbox);
   const chatId = useUser((s) => s.chatId);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [tab, setTab] = useLanesTab(useUser((s) => s.trace)); // lanes: a trace opens on the Lanes tab
+  const lanes = LANES_ENABLED && tab === 'lanes'; // lanes
   useEffect(() => setExpanded({}), [chatId]);
   const cards = useMemo(() => (open ? agentCards(st, work, toolbox) : []), [open, st, work, toolbox]);
   const rootOf = useMemo(() => chatThreads(st).rootOf, [st]);
@@ -197,7 +201,7 @@ export default function ActivityPanel() {
   if (!open) return null;
 
   return (
-    <aside className="u-panel flex w-[320px] shrink-0 flex-col border-l border-ink-200 bg-white" data-testid="activity-panel" aria-label="Activity">
+    <aside className={`u-panel flex ${lanes ? lanesPanelWidth(thread !== null) /* lanes */ : 'w-[320px]'} shrink-0 flex-col border-l border-ink-200 bg-white`} data-testid="activity-panel" aria-label="Activity">
       <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-ink-200 pl-4 pr-2.5">
         <div className="min-w-0 leading-tight">
           <h2 className="text-[15px] font-bold tracking-tight text-ink-900">Activity</h2>
@@ -218,7 +222,9 @@ export default function ActivityPanel() {
           </svg>
         </button>
       </header>
-      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      {LANES_ENABLED && <LanesTabs tab={tab} onChange={setTab} /> /* lanes */}
+      {lanes && <LanesView onOpen={openRequest} /> /* lanes */}
+      <div className={`scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3 ${lanes ? 'hidden' /* lanes */ : ''}`}>
         <h3 className={`${sectionTitle} pt-3.5`}>Agents{cards.length > 0 && <span className="font-medium tabular-nums"> · {cards.length}</span>}</h3>
         <p className="px-3 pb-2 text-[12px] leading-[17px] text-ink-400">One agent per thread. Threads run in parallel; requests inside a thread are answered one at a time.</p>
         {cards.length === 0 ? (

@@ -55,7 +55,7 @@ one example tool as text. Built-in tools are exactly: `submit_answer`, `board_se
   empty environment, fresh empty cwd, `sandbox-exec` with a deny-default profile on macOS (no
   network, no writes, reads only inside the Python installation and system libraries, exec only of
   that interpreter), rlimits set by the child (CPU; address space where the OS honours it), a parent
-  memory poll through libproc on macOS (macOS does not enforce `RLIMIT_AS`), a 20 s wall-clock
+  memory poll through libproc on macOS (macOS does not enforce `RLIMIT_AS`), a one-hour wall-clock
   budget for the child (time spent waiting for `market()` in the parent is not counted), stdout
   caps, and restricted builtins plus an allowlisted `__import__` in the exec namespace. If
   `sandbox-exec` is missing or fails the self-test the mode is `subprocess` and one warning is

@@ -1,0 +1,39 @@
+/* Lanes view only. Imported from Lanes.tsx; goes away with the directory. */
+@keyframes lanes-pop {
+  0% {
+    transform: translate(-50%, -50%) scale(0.2);
+    opacity: 0;
+  }
+  60% {
+    transform: translate(-50%, -50%) scale(1.5);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+.lanes-pop {
+  animation: lanes-pop 420ms ease-out;
+}
+/* The growing end of a bar that is still open. */
+@keyframes lanes-head {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.lanes-head {
+  animation: lanes-head 1100ms ease-in-out infinite;
+}
+.lanes-queued {
+  background-image: repeating-linear-gradient(135deg, #c8c8cf 0 2px, #e6e6ea 2px 4px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lanes-pop,
+  .lanes-head {
+    animation: none;
+  }
+}

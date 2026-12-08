@@ -12,7 +12,7 @@ When the loop calls the model:
 - a message that @mentions a persona, or replies to one of that persona's messages, queues a call
   in which only that persona may speak (the only trigger at level 'low');
 - at 'high', a message from a person or from the agent also queues an open call (anyone, or nobody),
-  and an idle timer of 8 to 20 s does the same.
+  and an idle timer (2 to 5 s on High) does the same.
 At most BUDGET co-worker messages are posted after the last message from a real person.
 
 "Is typing": the sim broadcasts transient WebSocket frames {"type": "typing", "sender": name,

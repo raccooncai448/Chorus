@@ -65,7 +65,7 @@ class Supervisor:
         rt.slots.release(agent.thread_id)
         rt.slots.forget_waiter(agent.thread_id)
         info = agent.info
-        if info.live:  # not retired: an exception, or cancelled by the kill endpoint
+        if info.live:  # not retired: an exception, or cancelled by kill_agent
             error = agent.exit_error or "exited unexpectedly"
             self.store.emit(
                 ev.make("agent_crashed", ACTOR, rt.chat_id, agent=info.model_copy(deep=True), error=error)
@@ -105,7 +105,7 @@ class Supervisor:
         return True
 
     def kill(self, agent_id: str) -> bool:
-        """The kill endpoint: cancel the agent's task; on_agent_exit does the rest."""
+        """Used by scenarios and tests: cancel the agent's task; on_agent_exit does the rest."""
         agent = self.rt.agents.get(agent_id)
         if agent is None or agent.task is None or agent.task.done():
             return False

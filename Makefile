@@ -1,4 +1,4 @@
-# Chorus. Targets per SPEC.md section 7. Python is managed with uv, the web app with npm.
+# Chorus. Python is managed with uv, the web app with npm.
 SEEDS ?= 500
 SCENARIO ?= worked_example
 MODE ?= mock

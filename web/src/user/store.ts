@@ -152,6 +152,14 @@ let booting: Promise<void> | null = null;
 let creating: Promise<string | null> | null = null;
 let toastId = 0;
 
+/** Generic tap on the event stream: called with each batch of events the store accepted, in order. */
+type EventsListener = (events: ChorusEvent[]) => void;
+const eventListeners = new Set<EventsListener>();
+export function onEvents(fn: EventsListener): () => void {
+  eventListeners.add(fn);
+  return () => void eventListeners.delete(fn);
+}
+
 const emptyChat = () => ({
   chatId: null as string | null,
   state: initialState(),
@@ -358,8 +366,10 @@ export const useUser = create<UserStore>((set, get) => {
       let typing = s.typing;
       let work = s.work;
       let toolbox = s.toolbox;
+      const accepted: ChorusEvent[] = [];
       for (const ev of batch) {
         if (ev.chat_id !== s.chatId || ev.eid <= state.lastEid) continue;
+        accepted.push(ev);
         state = reduce(state, ev);
         work = foldWork(work, ev);
         toolbox = foldToolbox(toolbox, ev);
@@ -375,6 +385,7 @@ export const useUser = create<UserStore>((set, get) => {
       }
       // The first event of a trace chat names its trace: run_started with payload.scenario.
       if (state !== s.state) set({ state, ts, typing, work, toolbox, trace: state.run?.scenario ?? s.trace });
+      if (accepted.length) for (const fn of eventListeners) fn(accepted);
     },
 
     frame(frame) {
